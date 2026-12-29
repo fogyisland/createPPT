@@ -1,0 +1,90 @@
+{
+  "name": "ai-ppt-generator",
+  "version": "1.0.0",
+  "description": "Booming AI PPT 生成器 — AI-powered PPT generator",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "build": "electron-builder",
+    "build:ppt": "electron-builder --win --x64",
+    "build:mac": "electron-builder --mac",
+    "build:linux": "electron-builder --linux",
+    "lint": "eslint .",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "author": "fogyisland",
+  "license": "MIT",
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "electron": "^28.0.0",
+    "electron-builder": "^24.9.1",
+    "eslint": "^10.8.1",
+    "globals": "^17.9.0",
+    "vitest": "^4.1.10"
+  },
+  "dependencies": {
+    "electron-updater": "^6.8.11",
+    "pptxgenjs": "^4.0.1"
+  },
+  "build": {
+    "appId": "com.aippt.generator",
+    "productName": "Booming AI PPT 生成器",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "src/**/*",
+      "package.json"
+    ],
+    "publish": {
+      "provider": "github",
+      "owner": "fogyisland",
+      "repo": "createPPT"
+    },
+    "win": {
+      "icon": "build/icon.ico",
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "artifactName": "Booming-AI-PPT-${version}-Setup.${ext}"
+    },
+    "portable": {
+      "artifactName": "Booming-AI-PPT-${version}-Portable.${ext}"
+    },
+    "mac": {
+      "category": "public.app-category.productivity",
+      "icon": "build/icon.png",
+      "target": [
+        "dmg",
+        "zip"
+      ]
+    },
+    "linux": {
+      "category": "Office",
+      "icon": "build/icon.png",
+      "target": [
+        "AppImage",
+        "deb"
+      ]
+    }
+  }
+}

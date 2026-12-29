@@ -1,0 +1,69 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="bg" x1="72" y1="40" x2="440" y2="472" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#2FA8E8"/>
+      <stop offset="0.52" stop-color="#0288D1"/>
+      <stop offset="1" stop-color="#01579B"/>
+    </linearGradient>
+    <radialGradient id="sheen" cx="0.26" cy="0.18" r="0.78">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.34"/>
+      <stop offset="0.55" stop-color="#FFFFFF" stop-opacity="0.05"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="screen" x1="120" y1="120" x2="392" y2="356" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#E4F2FB"/>
+    </linearGradient>
+    <linearGradient id="barA" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#7FD0F6"/>
+      <stop offset="1" stop-color="#3FAFE6"/>
+    </linearGradient>
+    <linearGradient id="barB" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#3FAFE6"/>
+      <stop offset="1" stop-color="#0D8FD4"/>
+    </linearGradient>
+    <linearGradient id="barC" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#0B79BD"/>
+      <stop offset="1" stop-color="#014B87"/>
+    </linearGradient>
+    <linearGradient id="arrow" x1="296" y1="252" x2="428" y2="92" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFD75E"/>
+      <stop offset="1" stop-color="#FFB21E"/>
+    </linearGradient>
+    <filter id="tileShadow" x="0" y="0" width="512" height="512" filterUnits="userSpaceOnUse">
+      <feDropShadow dx="0" dy="10" stdDeviation="14" flood-color="#013D70" flood-opacity="0.35"/>
+    </filter>
+    <filter id="cardShadow" x="60" y="88" width="400" height="320" filterUnits="userSpaceOnUse">
+      <feDropShadow dx="0" dy="10" stdDeviation="10" flood-color="#01325C" flood-opacity="0.32"/>
+    </filter>
+    <filter id="arrowShadow" x="250" y="50" width="230" height="250" filterUnits="userSpaceOnUse">
+      <feDropShadow dx="0" dy="6" stdDeviation="6" flood-color="#7A4A00" flood-opacity="0.3"/>
+    </filter>
+  </defs>
+
+  <rect x="26" y="22" width="460" height="460" rx="112" fill="url(#bg)" filter="url(#tileShadow)"/>
+  <rect x="26" y="22" width="460" height="460" rx="112" fill="url(#sheen)"/>
+  <path d="M26 150C26 78 78 22 150 22h212c40 0 74 14 98 40-40 96-148 150-286 168C112 242 62 254 26 274V150z" fill="#FFFFFF" opacity="0.06"/>
+
+  <g filter="url(#cardShadow)">
+    <rect x="104" y="126" width="286" height="214" rx="28" fill="url(#screen)"/>
+    <rect x="104" y="126" width="286" height="46" rx="28" fill="#FFFFFF"/>
+    <rect x="104" y="150" width="286" height="22" fill="#FFFFFF"/>
+    <circle cx="134" cy="149" r="7" fill="#0288D1"/>
+    <circle cx="156" cy="149" r="7" fill="#7CC4EA"/>
+    <circle cx="178" cy="149" r="7" fill="#C7E4F5"/>
+    <rect x="346" y="143" width="26" height="12" rx="6" fill="#0288D1" opacity="0.85"/>
+  </g>
+
+  <rect x="140" y="248" width="46" height="70" rx="12" fill="url(#barA)"/>
+  <rect x="202" y="212" width="46" height="106" rx="12" fill="url(#barB)"/>
+  <rect x="264" y="176" width="46" height="142" rx="12" fill="url(#barC)"/>
+
+  <rect x="242" y="338" width="26" height="44" rx="6" fill="#E9F4FB"/>
+  <rect x="186" y="380" width="138" height="22" rx="11" fill="#F4FAFE"/>
+
+  <g filter="url(#arrowShadow)">
+    <path d="M304 264C330 240 344 204 366 170C382 145 402 124 428 104" fill="none" stroke="url(#arrow)" stroke-width="34" stroke-linecap="round"/>
+    <path d="M392 86L454 74L440 136Z" fill="#FFC53D" stroke="#FFC53D" stroke-width="10" stroke-linejoin="round"/>
+  </g>
+</svg>

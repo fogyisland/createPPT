@@ -1,0 +1,501 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Booming AI PPT 生成器</title>
+  <link rel="icon" type="image/png" href="assets/app-icon.png">
+  <link href="vendor/bootstrap.min.css" rel="stylesheet">
+  <link href="styles.css" rel="stylesheet">
+</head>
+<body>
+  <div class="app-shell">
+    <header class="app-bar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="4" width="18" height="12" rx="2"></rect>
+            <path d="M8 20h8"></path>
+            <path d="M12 16v4"></path>
+            <path d="M7 9h6"></path>
+            <path d="M7 12h4"></path>
+          </svg>
+        </div>
+        <div class="brand-copy">
+          <h1 class="app-title">Booming AI PPT 生成器</h1>
+          <p class="app-subtitle">从主题到成稿的演示工作台</p>
+        </div>
+      </div>
+
+      <ul class="nav nav-tabs app-tabs" id="mainTabs" role="tablist">
+        <li class="nav-item" role="presentation">
+          <a class="nav-link active" data-bs-toggle="tab" href="#createPanel" role="tab">创建 PPT</a>
+        </li>
+        <li class="nav-item" role="presentation">
+          <a class="nav-link" data-bs-toggle="tab" href="#settingsPanel" role="tab">设置</a>
+        </li>
+        <li class="nav-item" role="presentation">
+          <a class="nav-link" data-bs-toggle="tab" href="#aboutPanel" role="tab">关于</a>
+        </li>
+      </ul>
+    </header>
+
+    <div class="tab-content app-body">
+      <!-- Create Panel -->
+      <div class="tab-pane fade show active" id="createPanel" role="tabpanel">
+        <main class="workspace">
+          <aside class="brief-panel">
+            <section class="panel-card brief-card">
+              <div class="panel-heading">
+                <h2>创建演示文稿</h2>
+                <p>输入主题，选择配色与页数，然后生成可编辑的大纲。</p>
+              </div>
+
+              <div class="field-group">
+                <label class="form-label" for="topicInput">PPT 主题</label>
+                <textarea
+                  id="topicInput"
+                  class="form-control"
+                  rows="3"
+                  placeholder="例如：人工智能在教育领域的应用"
+                ></textarea>
+              </div>
+
+              <div class="field-group">
+                <div class="label-row">
+                  <span class="form-label">参考资料（可选）</span>
+                  <span class="reference-formats">Word · PDF · PPT</span>
+                </div>
+                <div class="reference-actions">
+                  <button id="referencePickBtn" class="btn btn-quiet btn-sm" type="button">上传文件</button>
+                  <span id="referenceHint" class="reference-hint">解析为文本后供 AI 参考</span>
+                </div>
+                <div id="referenceChip" class="reference-chip d-none">
+                  <div class="reference-chip-main">
+                    <span id="referenceName" class="reference-name"></span>
+                    <span id="referenceMeta" class="reference-meta"></span>
+                  </div>
+                  <button id="referenceClearBtn" class="reference-remove" type="button" aria-label="移除参考资料">移除</button>
+                </div>
+                <p id="referenceError" class="reference-error d-none" role="alert"></p>
+              </div>
+
+              <div class="field-group">
+                <div class="label-row">
+                  <label class="form-label" for="templateSelect">场景模板</label>
+                  <button id="templatePptxBtn" class="btn-link-inline" type="button" title="从 .pptx 提取主题色与字体，生成品牌定制主题">导入 .pptx 主题</button>
+                </div>
+                <select id="templateSelect" class="form-select">
+                  <option value="">不套用模板（自定义）</option>
+                </select>
+                <p id="templateDesc" class="form-text mb-0">选择模板会同时套用推荐配色、内容方向与建议页数。</p>
+              </div>
+
+              <div class="field-group">
+                <div class="label-row">
+                  <label class="form-label" for="directionSelect">内容方向</label>
+                </div>
+                <select id="directionSelect" class="form-select">
+                  <option value="auto">自动判断（按主题匹配场景）</option>
+                  <option value="executive">经营决策汇报</option>
+                  <option value="review">工作复盘 / 述职</option>
+                  <option value="training">教学培训</option>
+                  <option value="pitch">商业路演</option>
+                  <option value="launch">产品发布</option>
+                  <option value="academic">学术答辩 / 课题汇报</option>
+                  <option value="proposal">项目立项 / 方案汇报</option>
+                  <option value="marketing">品牌宣讲 / 招商推介</option>
+                </select>
+                <p id="directionDesc" class="form-text mb-0">按主题自动匹配受众、语气与叙事结构</p>
+              </div>
+
+              <div class="field-group">
+                <div class="label-row">
+                  <label class="form-label" for="languageSelect">内容语言</label>
+                </div>
+                <select id="languageSelect" class="form-select">
+                  <option value="auto">跟随主题（自动判断中 / 英）</option>
+                  <option value="zh">简体中文</option>
+                  <option value="en">English</option>
+                </select>
+                <p id="languageDesc" class="form-text mb-0">决定正文、目录、图表标签与结尾页（Thanks）等版式文案的语言。</p>
+              </div>
+
+              <div class="field-group">
+                <div class="label-row">
+                  <span class="form-label">配色主题</span>
+                  <span class="theme-label-actions">
+                    <button id="recommendThemeBtn" class="btn-link-inline" type="button" title="由 AI 根据主题与大纲推荐配色">AI 推荐</button>
+                    <span id="currentThemeName" class="current-theme">企业蓝</span>
+                  </span>
+                </div>
+                <div id="themePreview" class="theme-preview-bar"></div>
+                <select id="styleSelect" class="form-select d-none" aria-hidden="true"></select>
+                <div id="themeGrid" class="theme-grid"></div>
+                <p id="themeRecommendHint" class="theme-hint d-none" role="status"></p>
+                <div class="custom-theme-row">
+                  <label for="customThemeColor" class="custom-theme-label">品牌主色</label>
+                  <input type="color" id="customThemeColor" class="custom-theme-color" value="#0288d1" title="选择品牌主色">
+                  <button id="applyCustomThemeBtn" class="btn btn-quiet btn-sm" type="button">应用品牌色</button>
+                </div>
+              </div>
+
+              <div class="field-group">
+                <div class="label-row">
+                  <label class="form-label" for="pageRange">页数</label>
+                  <span class="page-count"><span id="pageCount">5</span> 页</span>
+                </div>
+                <input type="range" id="pageRange" class="form-range" min="3" max="20" value="5">
+                <div class="range-ends"><span>3</span><span>20</span></div>
+              </div>
+
+              <div class="action-stack">
+                <button id="generateBtn" class="btn btn-primary btn-generate" type="button">
+                  <span class="btn-text">生成内容</span>
+                  <span class="btn-loader d-none">
+                    <span class="spinner-border spinner-border-sm"></span>
+                    生成中...
+                  </span>
+                </button>
+                <button id="manualBtn" class="btn btn-quiet w-100" type="button">
+                  跳过 AI，直接生成基础大纲
+                </button>
+              </div>
+
+              <div id="progressArea" class="progress-area d-none">
+                <div class="progress">
+                  <div id="progressBar" class="progress-bar" role="progressbar" style="width: 0%"></div>
+                </div>
+                <p id="progressText" class="progress-text">准备中...</p>
+              </div>
+
+              <div id="errorArea" class="error-area d-none">
+                <div class="alert alert-danger" role="alert">
+                  <span id="errorText"></span>
+                </div>
+              </div>
+
+              <div class="star-nudge">
+                <div class="star-nudge-copy">
+                  <span class="star-nudge-title">觉得这个项目很赞？</span>
+                  <span class="star-nudge-text">如果你觉得项目很赞，请帮我 Star 一下。</span>
+                </div>
+                <button type="button" class="star-nudge-btn" data-external-url="https://github.com/fogyisland/createPPT" aria-label="在 GitHub 上为项目点 Star">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M12 3.5l2.7 5.5 6 .9-4.3 4.2 1 6-5.4-2.8L6.6 20l1-6L3.3 9.9l6-.9L12 3.5z"></path>
+                  </svg>
+                  Star
+                </button>
+              </div>
+            </section>
+
+            <div id="outputArea" class="panel-card output-card d-none">
+              <div class="output-head">
+                <span class="output-dot" aria-hidden="true"></span>
+                <h3>生成完成</h3>
+              </div>
+              <p class="output-label">文件已保存至</p>
+              <code id="outputPath" class="output-path"></code>
+              <button id="openFolderBtn" class="btn btn-outline-secondary btn-sm" type="button">打开文件夹</button>
+            </div>
+          </aside>
+
+          <section class="workspace-panel">
+            <div class="panel-card canvas-card">
+              <div class="canvas-head">
+                <div>
+                  <h2>大纲与编辑</h2>
+                  <p>生成后可逐页调整标题、要点与配图</p>
+                </div>
+                <span class="canvas-badge">PPTX · 16:9</span>
+              </div>
+              <div id="previewArea" class="preview-area">
+                <div class="preview-placeholder">
+                  <div class="empty-slide" aria-hidden="true">
+                    <div class="empty-slide-panel"></div>
+                    <div class="empty-slide-copy">
+                      <span class="empty-line empty-line-title"></span>
+                      <span class="empty-line w-85"></span>
+                      <span class="empty-line w-65"></span>
+                      <span class="empty-line w-45"></span>
+                    </div>
+                  </div>
+                  <h3>从主题开始，搭出一套完整演示</h3>
+                  <p>填写左侧主题与页数，生成大纲后在这里逐页编辑、生成配图并导出 PPTX。</p>
+                </div>
+              </div>
+            </div>
+          </section>
+        </main>
+      </div>
+
+      <!-- Settings Panel -->
+      <div class="tab-pane fade" id="settingsPanel" role="tabpanel">
+        <div class="settings-container">
+          <div class="settings-head">
+            <h2>设置</h2>
+            <p>配置模型服务、输出位置与配图方式。API Key 会在本机加密保存。</p>
+          </div>
+
+          <div class="settings-grid">
+            <section class="panel-card settings-card">
+              <div class="panel-heading">
+                <h3>模型服务</h3>
+                <p>用于生成演示文稿大纲的兼容 OpenAI 接口。</p>
+              </div>
+
+              <div class="field-group">
+                <label class="form-label" for="apiEndpoint">API Endpoint</label>
+                <input type="text" id="apiEndpoint" class="form-control" placeholder="https://api.minimax.chat/v1/text/chatcompletion_v2">
+                <div class="form-text">AI 服务的 API 地址，可填写基础地址或完整的 chat/completions 地址</div>
+              </div>
+
+              <div class="field-group">
+                <label class="form-label" for="apiKey">API Key</label>
+                <input type="password" id="apiKey" class="form-control" placeholder="输入你的 API Key">
+                <div class="form-text">API 认证密钥，与 Endpoint 组合用于获取可用模型</div>
+              </div>
+
+              <div class="field-group">
+                <label class="form-label" for="modelName">模型名称</label>
+                <div class="input-group">
+                  <input type="text" id="modelName" class="form-control" placeholder="MiniMax-Text-01">
+                  <button id="fetchModelsBtn" class="btn btn-outline-secondary" type="button">获取可用模型</button>
+                </div>
+                <select id="modelList" class="form-select mt-2 d-none" size="6" aria-label="可用模型列表"></select>
+                <div id="modelFetchStatus" class="form-text">使用的 AI 模型，可由 Endpoint + API Key 获取后写入</div>
+              </div>
+
+              <div class="field-row">
+                <div class="field-group">
+                  <label class="form-label" for="temperature">Temperature：<span id="tempValue">0.7</span></label>
+                  <input type="range" id="temperature" class="form-range" min="0" max="1" step="0.1" value="0.7">
+                  <div class="form-text">控制生成内容的随机性（0–1）</div>
+                </div>
+                <div class="field-group">
+                  <label class="form-label" for="maxTokens">Max Tokens</label>
+                  <input type="number" id="maxTokens" class="form-control" value="4000" min="1000" max="1000000">
+                  <div class="form-text">单次生成的最大 token 数，上限 1000000（1M）；关闭思考后 4000 即可生成 16 页大纲，若模型不支持关闭思考可调到 12000 以上</div>
+                </div>
+              </div>
+
+              <div class="field-row">
+                <div class="field-group">
+                  <label class="form-label" for="reasoningEffort">思考强度</label>
+                  <select id="reasoningEffort" class="form-select">
+                    <option value="none">关闭思考（最快，推荐）</option>
+                    <option value="minimal">极简</option>
+                    <option value="low">低</option>
+                    <option value="medium">中</option>
+                    <option value="high">高</option>
+                    <option value="default">不指定（交给模型）</option>
+                  </select>
+                  <div class="form-text">推理型模型（如 DeepSeek 系列）默认关闭思考，避免 token 被思考占满；不支持该参数的网关会自动忽略</div>
+                </div>
+              </div>
+            </section>
+
+            <div class="settings-side">
+              <section class="panel-card settings-card">
+                <div class="panel-heading">
+                  <h3>输出设置</h3>
+                  <p>设置 PPTX 的默认保存位置。</p>
+                </div>
+                <div class="field-group">
+                  <label class="form-label" for="outputPathSetting">默认输出路径</label>
+                  <div class="input-group">
+                    <input type="text" id="outputPathSetting" class="form-control" placeholder="./output" readonly>
+                    <button id="selectOutputBtn" class="btn btn-outline-secondary" type="button">选择</button>
+                  </div>
+                </div>
+              </section>
+
+              <section class="panel-card settings-card">
+                <div class="panel-heading">
+                  <h3>配图方式</h3>
+                  <p>本地生图免 API；也可切换为基于云端 AI 生图。</p>
+                </div>
+
+                <div class="field-group">
+                  <span class="form-label" id="imageProviderLabel">生图引擎</span>
+                  <div class="segmented" id="imageProviderToggle" role="radiogroup" aria-labelledby="imageProviderLabel" data-provider="local">
+                    <span class="segmented-thumb" aria-hidden="true"></span>
+                    <button type="button" class="segmented-option active" data-image-provider="local" role="radio" aria-checked="true" tabindex="0">本地生图</button>
+                    <button type="button" class="segmented-option" data-image-provider="cloud" role="radio" aria-checked="false" tabindex="-1">基于云端 AI 生图</button>
+                  </div>
+                  <div id="imageProviderHint" class="form-text">使用内置 Chromium 在本地绘制主题色矢量插画，无需生图 API 与密钥。</div>
+                </div>
+
+                <div id="imageLocalInfo" class="local-image-info">
+                  <strong>完全离线渲染</strong>
+                  <span>依据页面语义与当前配色（含品牌主色）绘制编辑级矢量插画，单页约 1 秒出图，不产生任何 API 费用。</span>
+                </div>
+
+                <div id="imageCloudConfig" class="d-none">
+                  <div class="field-group">
+                    <span class="form-label" id="imageModeLabel">云端生图配置方式</span>
+                    <div class="segmented" id="imageModeToggle" role="radiogroup" aria-labelledby="imageModeLabel" data-mode="shared">
+                      <span class="segmented-thumb" aria-hidden="true"></span>
+                      <button type="button" class="segmented-option active" data-image-mode="shared" role="radio" aria-checked="true" tabindex="0">与模型服务相同</button>
+                      <button type="button" class="segmented-option" data-image-mode="independent" role="radio" aria-checked="false" tabindex="-1">独立配置</button>
+                    </div>
+                    <div id="imageModeHint" class="form-text">共用「模型服务」的 Endpoint 与 API Key，生图地址自动推导（该网关需支持 OpenAI images/generations）。</div>
+                  </div>
+
+                  <div id="imageSharedFields" class="shared-summary">
+                    <div class="shared-item shared-item-wide">
+                      <span>API Endpoint</span>
+                      <strong id="sharedEndpointPreview" class="is-code">未填写</strong>
+                    </div>
+                    <div class="shared-item">
+                      <span>API Key</span>
+                      <strong id="sharedKeyPreview">未填写</strong>
+                    </div>
+                    <div class="shared-item">
+                      <span>模型服务模型</span>
+                      <strong id="sharedModelPreview">未填写</strong>
+                    </div>
+                    <div class="shared-item shared-item-wide">
+                      <span>自动推导的生图地址</span>
+                      <strong id="sharedImageUrlPreview" class="is-code">—</strong>
+                    </div>
+                  </div>
+
+                  <div id="imageIndependentFields" class="image-config-panel d-none">
+                    <div class="field-group">
+                      <label class="form-label" for="imageApiEndpoint">生图 API Endpoint</label>
+                      <input type="text" id="imageApiEndpoint" class="form-control" placeholder="https://api.minimax.chat/v1/image_generation">
+                      <div class="form-text">可填写基础地址，软件会自动补全 /images/generations</div>
+                    </div>
+
+                    <div class="field-group">
+                      <label class="form-label" for="imageApiKey">生图 API Key</label>
+                      <input type="password" id="imageApiKey" class="form-control" placeholder="留空则沿用模型服务 API Key">
+                      <div class="form-text">独立生图服务的密钥，与本机加密保存的模型服务 Key 分开存储</div>
+                    </div>
+                  </div>
+
+                  <div class="field-group">
+                    <label class="form-label" for="imageModel">图像模型</label>
+                    <input type="text" id="imageModel" class="form-control" placeholder="如 gpt-image-1 / image-01">
+                    <div id="imageModelHint" class="form-text">必填：支持生图的模型名称（如 gpt-image-1 / image-01），不能留空沿用对话模型</div>
+                  </div>
+                  <div class="form-text">云端生图要求服务提供 OpenAI images/generations 接口；对话类网关（只提供 chat/completions）无法生图，请改用「本地生图」。</div>
+                </div>
+              </section>
+            </div>
+          </div>
+
+          <div class="settings-actions">
+            <button id="saveSettingsBtn" class="btn btn-primary btn-generate" type="button">保存设置</button>
+            <span id="saveSuccess" class="save-toast d-none">设置已保存</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- About Panel -->
+      <div class="tab-pane fade" id="aboutPanel" role="tabpanel">
+        <div class="settings-container about-container">
+          <div class="settings-head">
+            <h2>关于</h2>
+            <p>了解这个项目、作者与支持方式。</p>
+          </div>
+
+          <section class="panel-card about-hero">
+            <div class="about-hero-mark" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="3" y="4" width="18" height="12" rx="2"></rect>
+                <path d="M8 20h8"></path>
+                <path d="M12 16v4"></path>
+                <path d="M7 9h6"></path>
+                <path d="M7 12h4"></path>
+              </svg>
+            </div>
+            <div class="about-hero-copy">
+              <span class="about-kicker">Booming AI PPT 生成器 · v1.0.0</span>
+              <h3>从主题到成稿的演示工作台</h3>
+              <p>Booming AI PPT 生成器由桌面端演示文稿生成工具进化而来：输入主题与页数，AI 生成带「内容主旨」和要点的结构化大纲，自动匹配版式与配色，可用内置 Chromium 离线绘制主题色配图，最终导出可编辑的 16:9 PPTX。</p>
+            </div>
+          </section>
+
+          <div class="about-grid">
+            <section class="panel-card about-card">
+              <h3>项目信息</h3>
+              <dl class="about-meta">
+                <div>
+                  <dt>作者</dt>
+                  <dd>fogyisland</dd>
+                </div>
+                <div>
+                  <dt>项目地址</dt>
+                  <dd>
+                    <button type="button" class="about-link" data-external-url="https://github.com/fogyisland/createPPT">https://github.com/fogyisland/createPPT</button>
+                  </dd>
+                </div>
+                <div>
+                  <dt>版本</dt>
+                  <dd>v1.0.0</dd>
+                </div>
+                <div>
+                  <dt>技术栈</dt>
+                  <dd>Electron · PptxGenJS · Chromium 本地生图</dd>
+                </div>
+              </dl>
+              <button type="button" class="btn btn-outline-primary btn-sm about-repo-btn" data-external-url="https://github.com/fogyisland/createPPT">在浏览器打开仓库</button>
+            </section>
+
+            <section class="panel-card about-card about-donate-card">
+              <h3>小额打赏</h3>
+              <p class="about-donate-text">如果这个工具帮你省下了做 PPT 的时间，欢迎小额打赏，支持作者持续维护与更新。</p>
+              <div class="about-donate-figure">
+                <img src="assets/receiveMark.jpg" alt="打赏收款码" class="about-donate-image">
+              </div>
+              <p class="about-donate-hint">扫码或识别图片，金额随心</p>
+            </section>
+          </div>
+
+          <section class="panel-card about-card about-star-card">
+            <div class="about-star-copy">
+              <span class="about-kicker">Open Source</span>
+              <h3>如果你觉得项目很赞，请帮我 Star 一下</h3>
+              <p>项目完全开源、持续迭代。一个 Star 能让更多人看到它，也是我继续打磨版式、主题与内容质量的最大动力。</p>
+            </div>
+            <button type="button" class="about-star-btn" data-external-url="https://github.com/fogyisland/createPPT">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 3.5l2.7 5.5 6 .9-4.3 4.2 1 6-5.4-2.8L6.6 20l1-6L3.3 9.9l6-.9L12 3.5z"></path>
+              </svg>
+              去 GitHub Star
+            </button>
+          </section>
+
+          <section class="panel-card about-card about-features">
+            <h3>它能做什么</h3>
+            <ul class="about-feature-list">
+              <li>AI 生成结构化大纲：结论式标题 + 内容主旨 + 可执行要点</li>
+              <li>9 种内容方向：自动判断或经营汇报、复盘述职、教学培训、商业路演等</li>
+              <li>上传参考资料（Word / PDF / PPT）解析为文本，生成时自动引用</li>
+              <li>按内容自动匹配版式：封面、目录、数据、图表、步骤、对比、金句、图文</li>
+              <li>19 套内置主题与品牌色自定义，对比度安全</li>
+              <li>本地离线配图，也可切换为基于云端 AI 生图</li>
+              <li>16:9 实时预览、逐页编辑与单页 AI 改稿</li>
+              <li>导出可编辑 .pptx，附讲者备注</li>
+            </ul>
+          </section>
+        </div>
+      </div>
+    </div>
+
+    <footer class="status-bar">
+      <span class="status-dot" aria-hidden="true"></span>
+      <span id="statusText">就绪</span>
+      <span class="status-version">v1.0.0</span>
+    </footer>
+  </div>
+
+  <script src="vendor/bootstrap.bundle.min.js"></script>
+  <script src="preview-render.js"></script>
+  <script src="outline-ops.js"></script>
+  <script src="image-prompt.js"></script>
+  <script src="renderer.js"></script>
+</body>
+</html>

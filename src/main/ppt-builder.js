@@ -1,0 +1,201 @@
+const fs = require('fs');
+const path = require('path');
+const PptxGenJS = require('pptxgenjs');
+const { resolveTheme } = require('./themes');
+const { renderCover, renderToc, renderContentSlide, renderClosing } = require('./slide-layouts');
+const { getImageDimensions, getDataUriDimensions } = require('./image-meta');
+const { buildTocEntries, buildFallbackNotes } = require('./slide-content');
+const { getDeckLabels } = require('./deck-labels');
+const { auditOutline } = require('./slide-qa');
+
+const IMAGE_TIMEOUT_MS = 15000;
+const MIME_BY_EXT = {
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.gif': 'image/gif',
+  '.webp': 'image/webp'
+};
+
+async function fetchImageBuffer(url) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), IMAGE_TIMEOUT_MS);
+  try {
+    const response = await fetch(url, { signal: controller.signal });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const contentType = (response.headers.get('content-type') || '').split(';')[0].trim();
+    if (!contentType.startsWith('image/')) {
+      throw new Error(`unexpected content-type: ${contentType || 'unknown'}`);
+    }
+    const buffer = Buffer.from(await response.arrayBuffer());
+    if (buffer.length === 0) throw new Error('empty image response');
+    return { buffer, contentType };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function readLocalImage(filePath) {
+  const buffer = fs.readFileSync(filePath);
+  if (buffer.length === 0) throw new Error('empty image file');
+  const contentType = MIME_BY_EXT[path.extname(filePath).toLowerCase()] || 'image/png';
+  return { buffer, contentType };
+}
+
+function toDataUri({ buffer, contentType }) {
+  return `data:${contentType};base64,${buffer.toString('base64')}`;
+}
+
+function withDimensions(dataUri, buffer) {
+  const dims = buffer ? getImageDimensions(buffer) : getDataUriDimensions(dataUri);
+  return { dataUri, width: dims ? dims.width : 0, height: dims ? dims.height : 0 };
+}
+
+async function loadSlideImage(source) {
+  if (source.startsWith('data:image/')) return withDimensions(source, null);
+  if (/^https?:\/\//i.test(source)) {
+    const payload = await fetchImageBuffer(source);
+    return withDimensions(toDataUri(payload), payload.buffer);
+  }
+  const payload = readLocalImage(source);
+  return withDimensions(toDataUri(payload), payload.buffer);
+}
+
+async function loadCoverImage(images, warnings) {
+  const source = images && images[0] ? images[0] : null;
+  if (!source) return null;
+  try {
+    return await loadSlideImage(source);
+  } catch (err) {
+    warnings.push(`封面图片加载失败: ${err.message || err}`);
+    return null;
+  }
+}
+
+function firstItem(content) {
+  if (!Array.isArray(content) || content.length === 0) return '';
+  const first = content[0];
+  return typeof first === 'string' ? first : (first && first.text) || '';
+}
+
+// Prefer the presenter notes written by the outline generator; otherwise derive
+// a readable script from the slide title and content so every slide has notes.
+function attachNotes(slide, page, kind, labels) {
+  const explicit = page && typeof page.notes === 'string' ? page.notes.trim() : '';
+  const text = explicit || buildFallbackNotes(page, kind, labels);
+  if (text) slide.addNotes(text);
+  return slide;
+}
+
+function buildCoverMeta(topic, deckTitle) {
+  const year = String(new Date().getFullYear());
+  const context = topic && topic !== deckTitle ? topic : '';
+  return context ? `${context} · ${year}` : year;
+}
+
+async function loadImagesByPage(outline, images, startIndex, warnings) {
+  const loaded = new Map();
+  for (let i = startIndex; i < outline.length; i++) {
+    const source = images && images[i] ? images[i] : null;
+    if (!source) continue;
+    try {
+      loaded.set(i, await loadSlideImage(source));
+    } catch (err) {
+      warnings.push(`第 ${i + 1} 页图片加载失败: ${err.message || err}`);
+    }
+  }
+  return loaded;
+}
+
+async function buildPPT({
+  content, themeId, customPrimary, customTheme, images, topic, language, saveDialog, sendProgress
+}) {
+  const warnings = [];
+  const outline = Array.isArray(content && content.outline) ? content.outline : [];
+  const total = outline.length;
+  if (total === 0) {
+    throw new Error('大纲为空，无法生成 PPT');
+  }
+  const firstTitle = total > 0 && outline[0] ? String(outline[0].title || '') : '';
+  const labels = getDeckLabels(language, [topic, content && content.title, firstTitle].filter(Boolean).join(' '));
+  const theme = {
+    ...resolveTheme(themeId, customPrimary || (customTheme && customTheme.primary), customTheme),
+    labels
+  };
+  warnings.push(...auditOutline(outline));
+
+  sendProgress(5, '正在创建 PPT...');
+
+  const pptx = new PptxGenJS();
+  pptx.layout = 'LAYOUT_16x9';
+  const deckTitle = (content && content.title) || labels.defaultDeckTitle;
+  pptx.title = deckTitle;
+  pptx.author = 'Booming AI PPT 生成器';
+  pptx.subject = topic || deckTitle;
+
+  // Cover + one closing slide sit outside the outline, so numbering counts them.
+  const slideTotal = total + 1;
+  const coverImage = await loadCoverImage(images, warnings);
+  const coverSubtitle = firstItem(outline[0].content) || outline[0].summary || topic || '';
+  const coverSlide = renderCover(pptx, theme, {
+    title: deckTitle,
+    subtitle: coverSubtitle,
+    meta: buildCoverMeta(topic, deckTitle),
+    image: coverImage
+  });
+  attachNotes(coverSlide, {
+    ...outline[0], title: deckTitle, content: coverSubtitle ? [coverSubtitle] : []
+  }, 'cover', labels);
+
+  const hasToc = total > 1;
+  if (hasToc) {
+    const tocItems = buildTocEntries(outline);
+    const tocSlide = renderToc(pptx, theme, { items: tocItems, pageNum: 2, total: slideTotal });
+    attachNotes(tocSlide, {
+      ...(outline[1] || {}), title: labels.tocTitle, content: tocItems.map((item) => item.title)
+    }, 'toc', labels);
+    sendProgress(15, '目录页已添加');
+  }
+
+  const startIndex = hasToc ? 2 : 1;
+  const contentTotal = Math.max(total - startIndex, 0);
+  const loadedImages = await loadImagesByPage(outline, images, startIndex, warnings);
+
+  for (let i = startIndex; i < total; i++) {
+    const done = i - startIndex + 1;
+    sendProgress(15 + Math.round((done / Math.max(contentTotal, 1)) * 72), `正在设计第 ${i + 1} / ${total} 页...`);
+    const image = loadedImages.get(i) || null;
+    const slide = renderContentSlide(pptx, theme, outline[i], {
+      pageNum: i + 1,
+      total: slideTotal,
+      deckTitle,
+      eyebrow: deckTitle,
+      footerText: topic || deckTitle,
+      imageData: image ? image.dataUri : null,
+      imageWidth: image ? image.width : 0,
+      imageHeight: image ? image.height : 0
+    });
+    attachNotes(slide, outline[i], 'content', labels);
+  }
+
+  sendProgress(90, '添加结尾页...');
+  const closingSlide = renderClosing(pptx, theme, {
+    title: labels.closingTitle,
+    subtitle: labels.closingSubtitle,
+    pageNum: slideTotal,
+    total: slideTotal,
+    footerText: topic || deckTitle
+  });
+  attachNotes(closingSlide, {}, 'closing', labels);
+
+  sendProgress(95, '正在保存文件...');
+  const filePath = await saveDialog(`${deckTitle}.pptx`);
+  if (!filePath) {
+    return { success: false, error: '用户取消保存' };
+  }
+  await pptx.writeFile({ fileName: filePath });
+  sendProgress(100, 'PPT 生成完成');
+  return { success: true, output: filePath, warnings };
+}
+
+module.exports = { buildPPT };

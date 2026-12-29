@@ -1,0 +1,70 @@
+/* Print / raster export surface. Reuses the live preview markup and slide
+   styles so the exported PDF / PNG can never drift from the on-screen 16:9
+   preview. The hidden export window is 1280 x 720 CSS px; print uses the same
+   width expressed in inches (13.333in @ 96dpi) so container query units stay
+   identical between preview, PNG and PDF. */
+
+html,
+body.export-body {
+  margin: 0;
+  padding: 0;
+  width: 1280px;
+  background: #FFFFFF;
+  overflow: hidden;
+}
+
+#export-root {
+  width: 1280px;
+}
+
+#export-root .export-host {
+  width: 1280px;
+  height: 720px;
+  aspect-ratio: auto;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  background: #FFFFFF;
+}
+
+#export-root .export-host .sp {
+  width: 100%;
+  height: 100%;
+  aspect-ratio: auto;
+}
+
+@page {
+  size: 13.333333in 7.5in;
+  margin: 0;
+}
+
+@media print {
+  html,
+  body.export-body {
+    width: 13.333333in;
+    height: auto;
+    overflow: visible;
+  }
+
+  #export-root {
+    width: 13.333333in;
+  }
+
+  .export-page {
+    width: 13.333333in;
+    height: 7.5in;
+    overflow: hidden;
+    break-after: page;
+    page-break-after: always;
+  }
+
+  .export-page:last-child {
+    break-after: auto;
+    page-break-after: auto;
+  }
+
+  #export-root .export-page .export-host {
+    width: 13.333333in;
+    height: 7.5in;
+  }
+}

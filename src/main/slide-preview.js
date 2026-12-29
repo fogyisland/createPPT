@@ -1,0 +1,145 @@
+// Builds a serialisable, read-only description of every slide the PPTX builder
+// would produce. The renderer process paints these descriptors as a live 16:9
+// preview, so the preview can never drift from the layout selection or the
+// chart / metric / step parsing that the real export uses.
+const { resolveTheme } = require('./themes');
+const { getDeckLabels } = require('./deck-labels');
+const {
+  buildTocEntries,
+  normalizeItems,
+  parseMetric,
+  parseChartSeries,
+  parseTable,
+  parseSteps,
+  parseCompare,
+  splitPointPrefix,
+  parseTimeline,
+  parseLayerStack,
+  parseBento,
+  parseFunnel,
+  sectionNumberFromTitle,
+  isSectionTitle
+} = require('./slide-content');
+const { selectContentLayout, supportsImageLayout } = require('./slide-layouts');
+const { pickCoverVariant } = require('./slide-kit');
+
+function firstItemText(content) {
+  if (!Array.isArray(content) || content.length === 0) return '';
+  const first = content[0];
+  return typeof first === 'string' ? first : (first && first.text) || '';
+}
+
+function coverMeta(topic, deckTitle) {
+  const year = String(new Date().getFullYear());
+  return topic && topic !== deckTitle ? `${topic} · ${year}` : year;
+}
+
+function contentDescriptor(page, index, items, hasImage, sectionOrdinal, labels) {
+  const safePage = { ...page, title: String((page && page.title) || '') };
+  const summary = String((page && page.summary) || '').trim();
+  const layout = selectContentLayout(safePage, items, hasImage);
+  const descriptor = {
+    kind: 'content',
+    outlineIndex: index,
+    pageNum: index + 1,
+    layout,
+    title: safePage.title,
+    summary,
+    hasImage: Boolean(hasImage),
+    imageSupported: supportsImageLayout(safePage, items)
+  };
+  if (layout === 'section') {
+    return {
+      ...descriptor,
+      sectionNumber: sectionNumberFromTitle(safePage.title) || sectionOrdinal,
+      subtitle: summary || items[0] || '',
+      items: summary ? items.slice(0, 2) : []
+    };
+  }
+  if (layout === 'stats') return { ...descriptor, metrics: items.map(parseMetric) };
+  if (layout === 'chart' || layout === 'line' || layout === 'pie') {
+    return { ...descriptor, series: parseChartSeries(items) };
+  }
+  if (layout === 'table') return { ...descriptor, table: parseTable(items) };
+  if (layout === 'steps') return { ...descriptor, steps: parseSteps(items) };
+  if (layout === 'compare') return { ...descriptor, panels: parseCompare(safePage, items, labels) };
+  if (layout === 'funnel') return { ...descriptor, series: parseFunnel(safePage, items) };
+  if (layout === 'timeline_horizontal') return { ...descriptor, points: parseTimeline(items) };
+  if (layout === 'layer_stack') return { ...descriptor, layers: parseLayerStack(safePage, items) };
+  if (layout === 'bento_asymmetric') return { ...descriptor, cards: parseBento(items) };
+  if (layout === 'image') {
+    return {
+      ...descriptor,
+      imageVariant: summary ? 'split' : 'bleed',
+      items,
+      points: items.map(splitPointPrefix)
+    };
+  }
+  return { ...descriptor, items, points: items.map(splitPointPrefix) };
+}
+
+function buildPreviewModel({
+  content, themeId, customPrimary, customTheme, topic, imageIndexes = [], language
+} = {}) {
+  const outline = Array.isArray(content && content.outline) ? content.outline : [];
+  const deckTitle = String((content && content.title) || '');
+  const firstTitle = outline[0] && typeof outline[0] === 'object' ? String(outline[0].title || '') : '';
+  const labels = getDeckLabels(language, [topic, deckTitle, firstTitle].filter(Boolean).join(' '));
+  const theme = {
+    ...resolveTheme(themeId, customPrimary || (customTheme && customTheme.primary), customTheme),
+    labels
+  };
+  if (outline.length === 0) {
+    return { theme, labels, deckTitle: '', total: 0, slides: [] };
+  }
+
+  const imageSet = new Set(
+    (Array.isArray(imageIndexes) ? imageIndexes : []).map((value) => Number(value)).filter(Number.isFinite)
+  );
+  const safeTitle = deckTitle || labels.defaultDeckTitle;
+  const slideTotal = outline.length + 1;
+  const firstPage = outline[0] && typeof outline[0] === 'object' ? outline[0] : {};
+  const topicText = String(topic || '').trim();
+  const coverHasImage = imageSet.has(0);
+  const slides = [{
+    kind: 'cover',
+    outlineIndex: 0,
+    pageNum: 1,
+    title: safeTitle,
+    subtitle: firstItemText(firstPage.content) || String(firstPage.summary || '').trim() || topicText,
+    meta: coverMeta(topicText, safeTitle),
+    variant: coverHasImage ? 'split' : pickCoverVariant(safeTitle),
+    hasImage: coverHasImage,
+    imageSupported: true
+  }];
+
+  const hasToc = outline.length > 1;
+  if (hasToc) {
+    slides.push({ kind: 'toc', outlineIndex: 1, pageNum: 2, items: buildTocEntries(outline), imageSupported: false });
+  }
+
+  const startIndex = hasToc ? 2 : 1;
+  let sectionOrdinal = 0;
+  for (let i = startIndex; i < outline.length; i++) {
+    const rawPage = outline[i] && typeof outline[i] === 'object' ? outline[i] : {};
+    const items = normalizeItems(rawPage.content);
+    const isSection = items.length <= 1 && isSectionTitle(rawPage.title);
+    if (isSection) sectionOrdinal += 1;
+    slides.push(contentDescriptor(rawPage, i, items, imageSet.has(i), sectionOrdinal, labels));
+  }
+
+  slides.push({
+    kind: 'closing',
+    pageNum: slideTotal,
+    title: labels.closingTitle,
+    subtitle: labels.closingSubtitle
+  });
+
+  slides.forEach((slide) => {
+    slide.deckTitle = safeTitle;
+    slide.total = slideTotal;
+  });
+  return { theme, labels, deckTitle: safeTitle, total: slideTotal, slides };
+}
+
+module.exports = { buildPreviewModel };

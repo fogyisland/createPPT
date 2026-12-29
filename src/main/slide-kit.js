@@ -1,0 +1,265 @@
+// Shared slide primitives: grid, type faces, header/footer, badges, text
+// fitting and image placement helpers used by every layout module.
+const { themeLabels } = require('./deck-labels');
+const { CANVAS_ASPECT } = require('./visual-art');
+
+const SLIDE_W = 10;
+const SLIDE_H = 5.625;
+const MARGIN_X = 0.7;
+const CONTENT_W = SLIDE_W - MARGIN_X * 2;
+const FOOTER_Y = 5.1;
+const FONT = 'Microsoft YaHei';
+const FONT_NUM = 'Arial';
+const FONT_QUOTE = 'Georgia';
+const LINE_FACTOR = 1.22;
+
+// Soft single-layer shadow for cards; kept low-opacity so it survives printing
+// and never competes with the typography.
+const CARD_SHADOW = {
+  type: 'outer',
+  color: '1A2230',
+  opacity: 0.08,
+  blur: 12,
+  offset: 3,
+  angle: 90
+};
+
+const COVER_VARIANTS = ['split', 'bleed', 'band'];
+
+// Illustrations are painted on a 5:6 portrait canvas (1000 × 1200). Every
+// placement frame — cover panel, split column, bleed column and the preview
+// pane — uses the same ratio, so `cover` cropping never cuts the artwork and
+// the preview matches the exported PPTX pixel for pixel.
+const IMAGE_ASPECT = CANVAS_ASPECT;
+
+function imageFrameWidth(height) {
+  return height * IMAGE_ASPECT;
+}
+
+// Deterministic cover composition picker: the same deck title always gets the
+// same poster composition across preview renders and PPTX exports.
+function pickCoverVariant(title) {
+  const text = String(title || '');
+  let hash = 0;
+  for (let i = 0; i < text.length; i += 1) hash = (hash * 31 + text.charCodeAt(i)) >>> 0;
+  return COVER_VARIANTS[hash % COVER_VARIANTS.length];
+}
+
+function pad2(value) {
+  return String(value).padStart(2, '0');
+}
+
+function addRect(slide, pptx, { x, y, w, h, color, transparency = 0, radius = 0, line = null, shadow = null }) {
+  const fill = transparency > 0 ? { color, transparency } : { color };
+  const shape = radius > 0 ? pptx.ShapeType.roundRect : pptx.ShapeType.rect;
+  const props = { x, y, w, h, fill };
+  if (radius > 0) props.rectRadius = radius;
+  if (line) props.line = line;
+  // PptxGenJS mutates shadow values in place while serialising, so every shape
+  // must get its own copy (otherwise shared presets explode across slides).
+  if (shadow) props.shadow = { ...shadow };
+  slide.addShape(shape, props);
+}
+
+function addEllipse(slide, pptx, { x, y, w, h, color, transparency = 0 }) {
+  const fill = transparency > 0 ? { color, transparency } : { color };
+  slide.addShape(pptx.ShapeType.ellipse, { x, y, w, h, fill });
+}
+
+function addBadge(slide, pptx, theme, { x, y, size, text, fill, color, fontSize }) {
+  addEllipse(slide, pptx, { x, y, w: size, h: size, color: fill || theme.primary });
+  slide.addText(String(text), {
+    x, y, w: size, h: size,
+    fontFace: (theme && theme.numFont) || FONT_NUM,
+    fontSize: fontSize || Math.min(12, Math.max(9, size * 30)),
+    bold: true,
+    color: color || theme.onPrimary,
+    align: 'center',
+    valign: 'middle',
+    margin: 0
+  });
+}
+
+function newSlide(pptx, theme, background) {
+  const slide = pptx.addSlide();
+  slide.background = { color: background || theme.bg };
+  return slide;
+}
+
+function addFooter(slide, pptx, theme, { pageNum, total, footerText, onColor = false, x = MARGIN_X, width = CONTENT_W }) {
+  const textColor = onColor ? theme.onPrimary : theme.muted;
+  const lineColor = onColor ? theme.onPrimary : theme.line;
+  const numW = 1.0;
+  addRect(slide, pptx, {
+    x, y: FOOTER_Y, w: width, h: 0.008,
+    color: lineColor, transparency: onColor ? 72 : 0
+  });
+  slide.addText(footerText || '', {
+    x, y: FOOTER_Y + 0.09, w: Math.max(width - numW - 0.2, 0.8), h: 0.26,
+    fontFace: (theme && theme.font) || FONT, fontSize: 9, color: textColor, margin: 0, fit: 'shrink'
+  });
+  slide.addText(`${pad2(pageNum)} / ${pad2(total)}`, {
+    x: x + width - numW, y: FOOTER_Y + 0.09, w: numW, h: 0.26,
+    fontFace: (theme && theme.numFont) || FONT_NUM, fontSize: 9, bold: true, color: textColor, align: 'right', margin: 0
+  });
+}
+
+// Approximate advance width of a glyph in em units. CJK / fullwidth characters
+// occupy a full em, Latin uppercase and digits are slightly wider than lowercase.
+function charWidthEm(ch) {
+  const code = ch.codePointAt(0) || 0;
+  if (code >= 0x2E80) return 1.0;
+  if (code >= 0x2000 && code <= 0x206F) return 0.85;
+  if (ch === ' ') return 0.3;
+  if (/[A-Z0-9]/.test(ch)) return 0.62;
+  return 0.52;
+}
+
+function estimateTextLines(text, fontSize, widthIn) {
+  const emIn = fontSize / 72;
+  const usableW = Math.max(widthIn - 0.06, 0.3);
+  let lines = 0;
+  for (const paragraph of String(text ?? '').split('\n')) {
+    let width = 0;
+    for (const ch of paragraph) width += charWidthEm(ch) * emIn;
+    lines += Math.max(1, Math.ceil(width / usableW));
+  }
+  return lines;
+}
+
+function estimateTextHeight(text, fontSize, widthIn, lineSpacing = 1.2) {
+  const lines = estimateTextLines(text, fontSize, widthIn);
+  return (lines * fontSize * LINE_FACTOR * lineSpacing) / 72;
+}
+
+// Shrink a font size until the estimated wrapped height fits the box. This
+// keeps CJK paragraphs from relying on PowerPoint's autofit alone, which WPS
+// and some previewers render differently.
+function fitFontSize(text, { width, height, fontSize, minSize = 11, lineSpacing = 1.2 }) {
+  let current = fontSize;
+  while (current > minSize && estimateTextHeight(text, current, width, lineSpacing) > height) {
+    current -= 1;
+  }
+  return current;
+}
+
+function drawSummaryBox(slide, pptx, theme, { x, y, width, summary, height = 0.62, fontSize = 13.5, onDark = false }) {
+  if (onDark) {
+    addRect(slide, pptx, { x, y, w: width, h: height, color: theme.onPrimary, transparency: 86, radius: 0.08 });
+    addRect(slide, pptx, { x, y: y + 0.09, w: 0.07, h: height - 0.18, color: theme.accentOnPrimary });
+    slide.addText(summary, {
+      x: x + 0.24, y, w: width - 0.44, h: height, fontFace: (theme && theme.font) || FONT, fontSize, bold: true, color: theme.onPrimary,
+      margin: 0, valign: 'middle', fit: 'shrink', lineSpacingMultiple: 1.15
+    });
+    return;
+  }
+  addRect(slide, pptx, {
+    x, y, w: width, h: height, color: theme.surfaceAlt, radius: 0.08,
+    line: { color: theme.line, width: 0.75 }
+  });
+  addRect(slide, pptx, { x, y: y + 0.09, w: 0.07, h: height - 0.18, color: theme.primary });
+  const isCompact = width < 5;
+  if (!isCompact) {
+    slide.addText(themeLabels(theme).summaryLabel, {
+      x: x + 0.22, y, w: 0.74, h: height, fontFace: (theme && theme.font) || FONT, fontSize: 9, bold: true,
+      color: theme.primaryText, margin: 0, valign: 'middle', charSpacing: 1
+    });
+    addRect(slide, pptx, { x: x + 1.04, y: y + 0.15, w: 0.008, h: height - 0.3, color: theme.line });
+  }
+  const textX = x + (isCompact ? 0.22 : 1.16);
+  const textW = x + width - 0.18 - textX;
+  const fitted = fitFontSize(summary, {
+    width: textW, height: height - 0.08, fontSize: isCompact ? 12 : fontSize, minSize: 10, lineSpacing: 1.1
+  });
+  slide.addText(summary, {
+    x: textX, y, w: textW, h: height, fontFace: (theme && theme.font) || FONT, fontSize: fitted, bold: true, color: theme.ink,
+    margin: 0, valign: 'middle', fit: 'shrink', lineSpacingMultiple: 1.1
+  });
+}
+
+function addHeader(slide, pptx, theme, { title, eyebrow, width = CONTENT_W, titleSize = 25, summary = '' }) {
+  const keyMessage = String(summary || '').trim();
+  if (!keyMessage) {
+    addRect(slide, pptx, { x: MARGIN_X, y: 0.46, w: 0.15, h: 0.15, color: theme.accentOnLight });
+    slide.addText(eyebrow || '', {
+      x: MARGIN_X + 0.28, y: 0.39, w: Math.max(width - 0.28, 1.2), h: 0.3,
+      fontFace: (theme && theme.font) || FONT, fontSize: 9.5, color: theme.muted, margin: 0, charSpacing: 1.2, fit: 'shrink'
+    });
+    const fitted = fitFontSize(title || '', { width, height: 0.62, fontSize: titleSize, minSize: 15, lineSpacing: 1.0 });
+    slide.addText(title || '', {
+      x: MARGIN_X, y: 0.7, w: width, h: 0.62,
+      fontFace: (theme && theme.font) || FONT, fontSize: fitted, bold: true, color: theme.ink,
+      margin: 0, valign: 'middle', fit: 'shrink'
+    });
+    addRect(slide, pptx, { x: MARGIN_X, y: 1.42, w: width, h: 0.008, color: theme.line });
+    addRect(slide, pptx, { x: MARGIN_X, y: 1.4, w: 0.62, h: 0.05, color: theme.primary });
+    return 1.72;
+  }
+  const isCompact = width < 5;
+  addRect(slide, pptx, { x: MARGIN_X, y: 0.31, w: 0.15, h: 0.15, color: theme.accentOnLight });
+  slide.addText(eyebrow || '', {
+    x: MARGIN_X + 0.28, y: 0.24, w: Math.max(width - 0.28, 1.2), h: 0.28,
+    fontFace: (theme && theme.font) || FONT, fontSize: 9.5, color: theme.muted, margin: 0, charSpacing: 1.2, fit: 'shrink'
+  });
+  const titleH = isCompact ? 0.82 : 0.62;
+  const baseSize = isCompact ? Math.min(titleSize, 20) : titleSize;
+  const fitted = fitFontSize(title || '', { width, height: titleH, fontSize: baseSize, minSize: 14, lineSpacing: 1.0 });
+  slide.addText(title || '', {
+    x: MARGIN_X, y: 0.52, w: width, h: titleH,
+    fontFace: (theme && theme.font) || FONT, fontSize: fitted, bold: true, color: theme.ink,
+    margin: 0, valign: 'middle', fit: 'shrink'
+  });
+  const boxY = 0.52 + titleH + 0.1;
+  drawSummaryBox(slide, pptx, theme, { x: MARGIN_X, y: boxY, width, summary: keyMessage });
+  return boxY + 0.62 + 0.14;
+}
+
+// PptxGenJS computes `cover` cropping from the aspect ratio of the w/h given
+// to addImage(), then resizes the frame to sizing.w/h. We therefore pass an
+// intrinsic-ratio pair as w/h and the real frame via sizing, which turns the
+// old stretch-to-box behaviour into a centre-crop.
+function buildImagePlacement({ x, y, w, h, imageWidth, imageHeight }) {
+  const hasSize = Number.isFinite(imageWidth) && Number.isFinite(imageHeight)
+    && imageWidth > 0 && imageHeight > 0;
+  if (!hasSize) return { x, y, w, h };
+  return {
+    x,
+    y,
+    w,
+    h: w * (imageHeight / imageWidth),
+    sizing: { type: 'cover', w, h }
+  };
+}
+
+function addCoverImage(slide, pptx, { data, x, y, w, h, width, height, altText }) {
+  const placement = buildImagePlacement({ x, y, w, h, imageWidth: width, imageHeight: height });
+  slide.addImage({ data, ...placement, altText });
+}
+
+module.exports = {
+  SLIDE_W,
+  SLIDE_H,
+  MARGIN_X,
+  CONTENT_W,
+  FOOTER_Y,
+  FONT,
+  FONT_NUM,
+  FONT_QUOTE,
+  CARD_SHADOW,
+  IMAGE_ASPECT,
+  imageFrameWidth,
+  pad2,
+  pickCoverVariant,
+  addRect,
+  addEllipse,
+  addBadge,
+  newSlide,
+  addFooter,
+  addHeader,
+  drawSummaryBox,
+  estimateTextLines,
+  estimateTextHeight,
+  fitFontSize,
+  buildImagePlacement,
+  addCoverImage
+};

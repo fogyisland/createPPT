@@ -1,0 +1,37 @@
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+*.exe
+*.dmg
+*.AppImage
+*.deb
+*.rpm
+
+# Generated deploy bundle (python scripts/copy-to-up.py)
+Up/
+
+# Generated PPTX (keep directory, ignore output)
+output/*.pptx
+
+# Logs
+*.log
+npm-debug.log*
+
+# Environment / secrets
+.env
+.env.local
+
+# Scratch / legacy outputs
+legacy/**/__pycache__/
+*.pyc
+
+# Editor / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Claude Code local config (per-user)
+.claude/settings.local.json

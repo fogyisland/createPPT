@@ -1,0 +1,161 @@
+# Booming AI PPT 生成器 - 规格说明书
+
+> 本文档描述当前代码的真实行为；设计规范（版式 / 主题 / 配图 / 质检）以 `.claude/skills/ppt-design/SKILL.md` 为单一事实来源。
+
+## 1. 项目概述
+
+- **项目名称**：Booming AI PPT 生成器（npm 包名 `ai-ppt-generator`，`appId: com.aippt.generator`，保留以兼容既有用户数据目录）
+- **类型**：Electron 桌面应用（Windows 为主，可打包 macOS / Linux）
+- **作者 / 仓库**：fogyisland · <https://github.com/fogyisland/createPPT>
+- **核心流程**：主题（+ 参考资料 / 内容方向 / 主题 / 页数）→ AI 生成大纲 → 可编辑（实时 16:9 预览、单页 AI 改稿、质检修复、增删排序）→ 配图（本地生图 / 云端 AI 生图）→ 导出 `.pptx` / PDF / PNG
+
+## 2. 技术栈
+
+- **运行时**：Electron 28（Chromium + Node），渲染层纯 HTML / CSS / JavaScript + Bootstrap 5（本地打包）
+- **AI 接口**：兼容 OpenAI Chat Completions 的文本端点；生图可选本地引擎或 OpenAI `images/generations` 兼容端点
+- **PPT 生成**：PptxGenJS 4
+- **设置存储**：`userData/settings.json`，API Key 经 `safeStorage` 加密
+- **测试**：vitest 4；**代码检查**：ESLint 10 flat config；**打包**：electron-builder（Windows NSIS / macOS dmg+zip / Linux AppImage+deb），`electron-updater` 懒加载用于打包版自动更新
+- **无额外重依赖**：不引入 zod、openai SDK、Playwright、sharp、jszip、pdf-parse、mammoth、pdfjs 等；docx / pptx / pdf / zip 解析均自研（仅用 Node 内置 `zlib`）
+
+## 3. 界面结构
+
+- **窗口**：启动时先显示无边框 Splash 画面（`src/splash.html`，文案「Booming AI PPT 生成器 / 你的最佳工作助手」，至少展示 1.1 秒，主窗口 `ready-to-show` 后自动切换；加载失败不阻塞主窗口）；主窗口初始 1240×820，最小 960×640，标题与图标来自 `src/assets/app-icon.png`；窗口位置与大小写入 `userData/window-state.json` 并在下次启动恢复，单实例锁保证重复启动时聚焦已有窗口
+- **顶部**：应用名「Booming AI PPT 生成器」+ 标签导航 `[创建 PPT] [设置] [关于]`
+- **创建 PPT（左栏）**：PPT 主题输入、场景模板选择（6 套 + 不套用）与「导入 .pptx 主题」、参考资料上传（docx / pptx / pdf）与解析状态、内容方向选择（9 项）、内容语言选择（auto / zh / en）、配色主题网格（19 套）、品牌主色输入、页数滑块（3–20）、生成内容 / 跳过 AI 直接生成基础大纲、首页 Star 提示
+- **大纲与编辑（右栏）**：从主题开始的空状态 → 生成后显示编辑器（启动时若存在本地草稿则显示恢复横幅）：
+  - 标题栏：演示标题、AI 质检修复、生成配图、补齐缺图、生成 PPT
+  - 子栏：导出 PDF、导出 PNG、导入大纲、导出 JSON、导出 Markdown、新增页、取消配图
+  - 页卡列表：每页左侧字段（标题 / 内容主旨 / 内容要点 / 演讲备注 / AI 改写 / 配图缩略图 / 上移下移复制删除 / 重绘配图），右侧 16:9 实时预览
+- **设置**：模型服务（Endpoint、API Key、模型名称 + 可用模型列表、Temperature、Max Tokens、思考强度）、输出设置（默认输出路径）、配图方式（本地生图 / 云端 AI 生图；共享配置 / 独立配置）
+- **关于**：项目信息（作者 fogyisland、仓库地址）、打赏（`receiveMark.jpg`）、Star 提示、能力清单
+
+## 4. 工作流程
+
+1. **输入**：主题、页数、主题配色（可选品牌主色 / 场景模板 / 从 `.pptx` 提取的主题）、内容方向、内容语言（默认跟随主题自动判断）、参考资料（可选）
+2. **生成大纲**：构造提示词（页数结构：封面—目录—分节主体（章节页 + 内容页）—总结与行动，正文必须有「节」结构：≥5 页至少 1 个章节页、按正文页数递增，最后一页固定「总结与行动」，导出时自动追加「Thanks」结尾页，并注入内容方向与语言要求）→ 调用模型 → `json-repair.js` 修复 → `outline-schema.js` 归一化 → `slide-qa.js` 审计（占位文本、标题过长、要点过多等），必要时自动重试；编辑后草稿自动保存至 `userData/draft.json`。对话请求默认携带 `reasoning_effort`（默认 `none`）关闭推理型模型的思考 token，网关以 400/422 拒绝该字段时自动去掉重试；若模型回复为空 / 无 JSON / 被截断，逐次提升输出预算重试（推理型模型首次 `max_tokens` 为 0 有效内容时直接提到 ≥ 12000，超时 90s→180s），仍不可用则抛出带原因的错误，绝不生成占位大纲
+3. **编辑**：修改标题 / 主旨 / 要点 / 备注 → 实时预览；新增 / 删除 / 上移 / 下移 / 复制页面（封面与目录锁定）；大纲 JSON / Markdown 导入导出；单页 AI 改稿（整页替换并清空该页配图）；AI 质检修复（只重写有问题的页）
+4. **配图**：仅封面与普通文案页（`statement / cards / bullets`）生成配图，数据图表 / 表格 / 流程 / 对比 / 时间线 / 分层 / 漏斗 / 多维要点 / 章节页始终保留数据版式；本地生图（10 个矢量母题，Chromium 离屏渲染 JPEG，切换主题自动重绘）或云端生图（`images/generations`，画幅降级 + 重试 + 3 路并发，远程 URL 本地化为 JPEG）；配图带过期指纹提示，支持单页重绘、补齐缺图与取消整批生成
+5. **导出**：`.pptx`（PptxGenJS，16 种内容版式 + 封面 3 变体 + 目录 / Thanks 结尾页 + 备注）、PDF（`printToPDF`）、PNG（逐页 `capturePage`，1280×720）；导出与预览共用 `buildPreviewModel` 与同一语言标签
+
+## 5. 大纲结构
+
+`content = { title, outline: Page[] }`，`Page` 经过 `normalizePage` 归一化：
+
+| 字段 | 约束 |
+| --- | --- |
+| `title` | 必填，≤ 60 字 |
+| `summary` | 内容主旨，≤ 100 字；封面作副标题，目录页可空 |
+| `content` | `string[]`，每条 ≤ 140 字，支持 `数值 标签`（指标）、`标签\|数值`（图表，标题含趋势类词画折线、占比类词画饼图）、`列1\|列2\|…` 多行等宽表格（首行表头，2–5 列、2–7 行）、`第一步：…`（步骤）、`对象：说明`（对比）等约定写法 |
+| `notes` | 演讲备注，≤ 400 字，写入 PowerPoint 备注页 |
+
+- 页数上限 40；封面为第 1 页，第 2 页固定为自动排版的目录页（大纲 ≥ 2 页时）；导出时末尾追加「Thanks」结尾页（中 / 英模式标题均为 `Thanks`，副标题随内容语言切换）。
+- 正文分节：总页数 ≥ 5 时大纲至少包含 1 个章节页（`第X部分 …`），页数越多按正文页数递增（`chapterBudget`），每章 = 1 个章节页 + 1–4 个内容页；章节页用于生成目录与形成「节」结构，避免整稿平铺缺少重点。
+- 内容方向：`contentDirection` 默认 `auto`，9 个方向定义在 `src/main/content-directions.js`，`index.html` 选项由测试强制同步。
+- 内容语言：`outputLanguage` 默认 `auto`（根据主题 / 标题中的 CJK 字符自动判定中 / 英），或显式 `zh` / `en`；语言同时约束提示词输出与版式文案（`deck-labels.js` 提供的目录、内容主旨、关键洞察、极差 / 占比、结尾页副标题等标签）。
+
+## 6. 版式系统
+
+`selectContentLayout` 判定顺序：`section → stats → chart / line / pie / funnel（parseChartSeries 命中；标题含漏斗 / 转化 / 金字塔 / 阶梯且数值单调走 funnel，否则含趋势 / 走势 / 变化 / 增长画折线 line，含占比 / 比例 / 构成 / 分布 / 份额画饼图 pie，其余条形 chart）→ table → steps → timeline_horizontal → layer_stack → bento_asymmetric → compare → image（有配图且为普通文案页）→ statement → cards → bullets`。
+语义版式（时间线 / 分层架构 / 非对称 Bento / 漏斗金字塔）渲染位于 `slide-layouts-semantic.js`，解析函数 `parseTimeline / parseLayerStack / parseBento / parseFunnel` 位于 `slide-content.js`；封面按标题哈希确定性选取 `split / bleed / band` 三种变体（有封面配图强制 `split`），`image` 无 `summary` 时使用 `bleed` 满出血 + 半透明大序号。
+`slide-preview.js` 的 `contentDescriptor` 与 `slide-layouts.js` / `slide-layouts-extra.js` / `slide-layouts-semantic.js` 的渲染必须同步扩展；`preview-render.js` 只负责把描述符画成 16:9 HTML，不重复版式判断。版式文案通过 `theme.labels`（`deck-labels.js`）按内容语言取词，`preview-render.js` 仅保留中文兜底常量。
+
+## 7. 主题系统
+
+- 19 套内置主题（corporate / midnight / emerald / forest / minimal / nordic / peach / lavender / gradient / sunset / ocean / coral / gold / burgundy / slate / teal / mango / violet / mint）
+- 每套主题派生令牌：`surface / line / muted / primaryText / onPrimary / accentOnPrimary / accentOnLight / ...`
+- 对比度硬门槛：muted ≥ 4.5、primaryText ≥ 3.0、onPrimary ≥ 3.5、accentOnPrimary ≥ 2.1、accentOnLight ≥ 2.4
+- `createCustomTheme(primary, name, options)`：由主色与可选调色板派生完整令牌；浅背景（亮度 ≥ 0.78）与高对比文本（≥ 7:1）才被采纳，字体名经白名单清洗后成为 `font` / `numFont`；`resolveTheme(themeId, customPrimary, customTheme)` 第三参传入调色板
+- 场景模板：`templates.js` 内置 6 套模板（consulting / review / training / pitch / launch / academic），每套绑定 `themeId + direction + pages`；`extractPptxTheme` 读取 `.pptx` 的 `ppt/theme/theme1.xml` 并映射为 `{ primary, secondary, accent, bg, text, font }`，经 `apply-custom-theme` 持久化到 `customThemePrimary` + `customThemePalette`
+- `recommendTheme` 按主题关键词推荐
+
+## 8. 配图引擎
+
+| 引擎 | 实现 | 说明 |
+| --- | --- | --- |
+| 本地生图（默认） | `visual-art.js` + `visual-renderer.js` | 10 个母题（由页面内容自动选择）→ 隐藏 BrowserWindow `capturePage` → JPEG q92；离线、无密钥；画布固定 1000×1200（5:6） |
+| 云端 AI 生图 | `ai-service.js` `generateImage` | 仅向 `images/generations` 发请求；共享 / 独立配置；图像模型必填；401 / 403 / 400 / 422 立即中止整批；提示词要求主体完全居中并留安全区 |
+
+**统一画幅（5:6）**：本地画布、云端成图与所有插画框使用同一比例（`visual-art.CANVAS_ASPECT = 1000/1200`）。封面右栏、图文分栏、破框满出血栏与预览图窗一律为 5:6（PPTX 4.6875 × 5.625 in，预览宽 46.875%），因此 `cover` 裁切不再切掉画面；云端返回的其它比例（如 2:3）会先在 `image-localizer.cropRectToAspect` 居中裁切到 5:6 再入库，保证预览与导出完全一致。
+
+## 9. 导出
+
+- **PPTX**：`ppt-builder.js`，10 × 5.625 英寸，封面 / 目录 / 内容 / 结尾页（标题固定 `Thanks`）+ notes；目录标题、洞察面板、表格文案与结尾页副标题随内容语言切换
+- **PDF / PNG**：`export-service.js` + `src/export.{html,css}` + `src/export-render.js`，隐藏窗口加载预览渲染器，与屏幕预览共用 `buildPreviewModel`
+  - PNG：按 `文件名-01.png` 起逐页输出到所选目录
+  - PDF：页面 13.333×7.5 英寸，`printBackground`，无页边距
+
+## 10. 设置项
+
+| 字段 | 默认 | 说明 |
+| --- | --- | --- |
+| apiEndpoint | https://api.minimax.chat/v1/text/chatcompletion_v2 | 文本生成端点 |
+| modelName | MiniMax-Text-01 | 文本模型 |
+| apiKey | （空，加密） | 文本模型密钥 |
+| temperature | 0.7 | 采样温度 |
+| maxTokens | 4000 | 最大 token，界面可设范围 1000–1000000（1M） |
+| reasoningEffort | none | 思考强度：`none` / `minimal` / `low` / `medium` / `high` / `default`（不指定） |
+| outputPath | ./output | 默认输出目录 |
+| contentDirection | auto | 内容方向 |
+| outputLanguage | auto | 内容语言：`auto` / `zh` / `en` |
+| templateId | （空） | 最近套用的场景模板 ID |
+| imageProvider | local | `local` / `cloud` |
+| imageConfigMode | shared | `shared` / `independent` |
+| imageApiEndpoint | https://api.minimax.chat/v1/image_generation | 独立生图端点 |
+| imageApiKey | （空，加密） | 独立生图密钥 |
+| imageModel | （空，云端必填） | 图像模型 |
+| customThemePrimary | （空） | 品牌主色 |
+| customThemePalette | `{}` | 品牌主题调色板覆盖（secondary / bg / text / accent / font / numFont） |
+
+## 11. 安全模型
+
+- `contextIsolation: true`、`nodeIntegration: false`、隐藏渲染窗口 `sandbox: true`
+- `csp.js` 注入 Content-Security-Policy
+- 隐藏窗口禁止新开窗口与外部导航；导出页只允许加载自身文件
+- API Key 仅存 `userData/settings.json`（`safeStorage` 加密），不写入日志、不进入 `Up/`
+- IPC 全部在主进程校验参数；参考资料解析无外网访问
+
+## 12. 运行保障与发布工程
+
+- **单实例**：`app.requestSingleInstanceLock()`，二次启动时聚焦 / 恢复已有窗口
+- **窗口状态**：`window-state.js` 将位置、大小、最大化标记写入 `userData/window-state.json`；启动时按当前显示器 `workArea` 校正，离线屏幕自动居中、越界窗口拉回可见区域
+- **文件日志**：`logger.js` 写入 `userData/logs/main.log`，超过 2MB 轮转为 `main.log.old`；记录启动、加载失败、自动更新与未捕获异常，不记录密钥与请求体
+- **自动更新**：`updater.js` 懒加载 `electron-updater`，仅在 `app.isPackaged` 且未设置 `CREATEPPT_DISABLE_UPDATER=1` 时启用；事件与检查失败降级为日志；下载完成后弹窗询问是否重启安装；`build.publish` 指向 GitHub Releases `fogyisland/createPPT`
+- **启动画面**：`main.js` 在启动时创建无边框透明置顶 Splash 窗口加载 `src/splash.html`，主窗口 `ready-to-show` 且 Splash 至少展示 `SPLASH_MIN_MS = 1100ms` 后关闭 Splash 并显示主窗口；Splash 或主界面加载失败均有兜底，不阻塞启动
+- **打包配置**：Windows x64 同时产出 NSIS 安装包与 Portable 绿色单文件 exe（均内嵌 Electron 运行时）；macOS dmg + zip（`public.app-category.productivity`）；Linux AppImage + deb（`Office`）；macOS / Linux 未提供 `.icns`，沿用 `build/icon.png` 自动转换
+- **绿色部署包**：`python scripts/copy-to-up.py` 生成 `Up/` 运行包及 `Up/run.cmd` / `Up/run.sh` 启动入口，按 `Up/node_modules` → 上级 `node_modules` → 全局 Electron 顺序解析运行时
+- **草稿**：`draft-store.js` 将编辑状态（大纲、配图、主题、语言、方向等）原子写入 `userData/draft.json`，超过上限时丢弃配图后拒绝保存
+
+## 13. 参考资料
+
+- 支持 `.docx`（`docx-text.js`）、`.pptx`（`pptx-text.js`）、`.pdf`（`pdf-text.js`），统一经 `zip-reader.js` / `xml-utils.js` / `document-text.js` 提取纯文本
+- 单个文件上限 60MB，解析文本上限 150000 字，提示词仅注入前 12000 字
+- 仅用于首次大纲生成
+
+## 14. 模块清单
+
+详见 `README.md` 的「项目结构」。新增运行期模块需位于 `src/` 或其子目录（自动进入部署包）；主进程入口与 preload 位于仓库根目录。
+
+## 15. 测试与质量门禁
+
+- 单元测试：`tests/*.test.js`（vitest），源码 CommonJS、测试 ESM
+- 冒烟脚本：`scripts/smoke/ui-smoke.cjs`、`editor-smoke.cjs`、`visual-smoke.cjs`、`export-smoke.cjs`
+- 部署同步：`python scripts/copy-to-up.py` 先跑 `npm run lint` + `npm test`，通过后才重建 `Up/`；同时生成 `Up/run.cmd` / `Up/run.sh` 绿色启动入口（引用 Up、上级项目或全局 Electron，无需在 Up 内安装依赖）
+
+## 16. 验收标准
+
+- [x] 应用可启动，三标签切换正常，标题 / 图标正确
+- [x] 19 套主题 + 品牌主色可选，对比度门槛满足
+- [x] AI 生成大纲、跳过 AI 生成基础大纲
+- [x] 内容方向 9 项，参考资料（docx / pptx / pdf）解析可用
+- [x] 逐页编辑 + 16:9 实时预览
+- [x] 单页 AI 改稿、AI 质检修复
+- [x] 本地生图 / 云端 AI 生图双引擎切换
+- [x] 导出 `.pptx`（含 notes）、PDF、逐页 PNG
+- [x] 首页与关于页 Star 提示可打开仓库地址
+- [x] `npm run lint`、`npm test`、冒烟脚本全部通过
+- [x] 大纲增删排序 / 草稿恢复 / 导入导出
+- [x] 6 套行业模板、`.pptx` 主题色与字体提取、折线 / 饼图 / 原生表格、内容语言切换（中 / 英 / 自动）
+- [x] 语义版式：时间线 / 分层架构 / 非对称 Bento / 漏斗金字塔，封面 3 变体与图文 bleed 破框，相邻同版式节奏告警
+- [x] 启动 Splash 画面（「Booming AI PPT 生成器 · 你的最佳工作助手」）
+- [x] 发布工程：单实例锁、窗口状态记忆、文件日志、打包版自动更新、Windows NSIS + Portable exe、`Up/` 绿色启动入口、macOS / Linux 打包配置
