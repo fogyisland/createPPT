@@ -99,42 +99,165 @@ let templates = [];
 let savedTemplateId = '';
 const DEFAULT_TEMPLATE_HINT = '选择模板会同时套用推荐配色、内容方向与建议页数。';
 
-const VISUAL_STYLE_OPTIONS = [
-  { id: 'auto', label: '智能混搭（每页自动变化）' },
-  { id: 'studio3d', label: '3D 深邃空间' },
-  { id: 'frosted', label: '极光磨砂玻璃' },
-  { id: 'editorial', label: '纸感立体海报' },
-  { id: 'clay', label: '柔和 3D 黏土' },
-  { id: 'neon', label: '暗夜霓虹线框' },
-  { id: 'blueprint', label: '3D 精密蓝图' },
-  { id: 'duotone', label: '双色撞色波普' },
-  { id: 'metallic', label: '液态金属光泽' },
-  { id: 'minimal3d', label: '极简留白立体' }
+const VISUAL_STYLE_GROUPS = [
+  {
+    id: 'tech',
+    label: '科技与未来',
+    styles: [
+      { id: 'studio3d', label: '3D 深邃空间', desc: '深色棚拍光影 + 立体投影' },
+      { id: 'neon', label: '暗夜霓虹线框', desc: '黑曜石底 + 透视激光网格' },
+      { id: 'blueprint', label: '3D 精密蓝图', desc: '工程制图网格 + 标尺圆环' },
+      { id: 'metallic', label: '液态金属光泽', desc: '高反光金属渐变 + 暗调舞台' },
+      { id: 'cybergrid', label: '赛博矩阵光束', desc: '暗紫电光 + 高密科技矩阵' }
+    ]
+  },
+  {
+    id: 'business',
+    label: '商务与咨询',
+    styles: [
+      { id: 'editorial', label: '纸感立体海报', desc: '浅暖纸感底 + 瑞士网格' },
+      { id: 'minimal3d', label: '极简留白立体', desc: '纯净浅灰留白 + 精致色块' },
+      { id: 'corporate_glass', label: '商务磨砂透视', desc: '稳重深蓝底 + 透明玻璃层' },
+      { id: 'monolith', label: '高端黑金石碑', desc: '深炭黑底 + 高对比亮金棱线' }
+    ]
+  },
+  {
+    id: 'creative',
+    label: '创意与发布',
+    styles: [
+      { id: 'frosted', label: '极光磨砂玻璃', desc: '极光渐变底 + 通透磨砂框' },
+      { id: 'duotone', label: '双色撞色波普', desc: '主辅色强撞 + 纯白高光' },
+      { id: 'gradient_mesh', label: '弥散渐变流体', desc: '多点彩色弥散光斑' },
+      { id: 'sunset_glow', label: '落日暖光剪影', desc: '暖调余晖渐变 + 柔光轮廓' }
+    ]
+  },
+  {
+    id: 'soft',
+    label: '柔和与人文',
+    styles: [
+      { id: 'clay', label: '柔和 3D 黏土', desc: '柔光粉彩 + 奶油质感体块' },
+      { id: 'pastel_paper', label: '莫兰迪拼贴纸艺', desc: '低饱和柔雅纸艺层次' },
+      { id: 'nordic_mist', label: '北欧雾面极简', desc: '冷灰雾面质感 + 克制线条' },
+      { id: 'warm_sand', label: '暖沙建筑光影', desc: '暖米沙色 + 柔和建筑投影' }
+    ]
+  }
+];
+
+const VISUAL_STYLE_OPTIONS = VISUAL_STYLE_GROUPS.flatMap((group) => group.styles);
+const VISUAL_STYLE_PRESETS = [
+  { label: '智能混搭（按主题自动匹配）', value: 'auto' },
+  { label: '科技未来组合', value: 'combo:studio3d,neon,blueprint,metallic,cybergrid' },
+  { label: '商务咨询组合', value: 'combo:editorial,minimal3d,corporate_glass,monolith' },
+  { label: '创意发布组合', value: 'combo:frosted,duotone,gradient_mesh,sunset_glow' },
+  { label: '柔和人文组合', value: 'combo:clay,pastel_paper,nordic_mist,warm_sand' }
 ];
 
 function currentVisualStyle() {
   return localVisualStyleSelect?.value || 'auto';
 }
 
+function parseComboIds(value) {
+  const raw = String(value || 'auto').trim();
+  if (raw === 'auto') return [];
+  if (raw.startsWith('combo:')) {
+    return raw.slice(6).split(',').map((s) => s.trim()).filter(Boolean);
+  }
+  return VISUAL_STYLE_OPTIONS.some((item) => item.id === raw) ? [raw] : [];
+}
+
+function visualStyleSummary(value = currentVisualStyle()) {
+  const raw = String(value || 'auto').trim();
+  if (!raw || raw === 'auto') return '智能混搭（按主题自动组合）';
+  const preset = VISUAL_STYLE_PRESETS.find((item) => item.value === raw);
+  if (preset) return preset.label;
+  const ids = parseComboIds(raw);
+  if (ids.length === 1) {
+    const found = VISUAL_STYLE_OPTIONS.find((item) => item.id === ids[0]);
+    return found ? found.label : '智能混搭';
+  }
+  if (ids.length > 1) {
+    const first = VISUAL_STYLE_OPTIONS.find((item) => item.id === ids[0]);
+    return `${first ? first.label : ids[0]} 等 ${ids.length} 种组合`;
+  }
+  return '智能混搭';
+}
+
+function updateVisualStyleLabels() {
+  const label = visualStyleSummary();
+  const settingsLabel = document.getElementById('settingsVisualStyleLabel');
+  if (settingsLabel) settingsLabel.textContent = `当前风格：${label}`;
+  const editorBtn = document.getElementById('editorStylePickerBtn');
+  if (editorBtn) editorBtn.textContent = `配图风格：${label}`;
+  const modalSummary = document.getElementById('visualStyleModalSummary');
+  if (modalSummary) modalSummary.textContent = `当前已选：${label}`;
+}
+
+function renderVisualStyleModal() {
+  const current = currentVisualStyle();
+  const selectedIds = new Set(parseComboIds(current));
+  const presetsEl = document.getElementById('visualStylePresets');
+  const groupsEl = document.getElementById('visualStyleGroups');
+  if (presetsEl) {
+    presetsEl.innerHTML = VISUAL_STYLE_PRESETS.map((preset) => `
+      <button type="button" class="style-preset-btn ${current === preset.value ? 'active' : ''}" data-style-preset="${escapeHtml(preset.value)}">${escapeHtml(preset.label)}</button>
+    `).join('');
+  }
+  if (groupsEl) {
+    groupsEl.innerHTML = VISUAL_STYLE_GROUPS.map((group) => `
+      <div class="style-group-block">
+        <div class="style-group-title">${escapeHtml(group.label)}</div>
+        <div class="style-cards-grid">
+          ${group.styles.map((style) => `
+            <button type="button" class="style-card-btn ${selectedIds.has(style.id) ? 'active' : ''}" data-style-card="${escapeHtml(style.id)}">
+              <span class="style-card-name">${escapeHtml(style.label)}</span>
+              <span class="style-card-desc">${escapeHtml(style.desc)}</span>
+            </button>
+          `).join('')}
+        </div>
+      </div>
+    `).join('');
+  }
+  updateVisualStyleLabels();
+}
+
+function openVisualStylePicker() {
+  renderVisualStyleModal();
+  const modalEl = document.getElementById('visualStyleModal');
+  if (modalEl && window.bootstrap?.Modal) {
+    window.bootstrap.Modal.getOrCreateInstance(modalEl).show();
+  }
+}
+
 function setVisualStyle(value, { persist = true } = {}) {
-  const next = VISUAL_STYLE_OPTIONS.some((item) => item.id === value) ? value : 'auto';
+  const raw = String(value || 'auto').trim();
+  const next = raw === 'auto' || raw.startsWith('combo:') || VISUAL_STYLE_OPTIONS.some((item) => item.id === raw)
+    ? raw
+    : 'auto';
   if (localVisualStyleSelect) localVisualStyleSelect.value = next;
-  const editorSelect = document.getElementById('editorVisualStyle');
-  if (editorSelect) editorSelect.value = next;
+  renderVisualStyleModal();
   if (persist) {
     window.electronAPI.saveSettings({ localVisualStyle: next })
       .catch((err) => console.warn('保存配图风格失败:', err.message || err));
   }
 }
 
-localVisualStyleSelect?.addEventListener('change', () => {
-  setVisualStyle(localVisualStyleSelect.value, { persist: true });
+document.getElementById('openStylePickerFromSettings')?.addEventListener('click', openVisualStylePicker);
+document.getElementById('visualStyleResetBtn')?.addEventListener('click', () => setVisualStyle('auto'));
+document.getElementById('visualStylePresets')?.addEventListener('click', (e) => {
+  const btn = e.target.closest('[data-style-preset]');
+  if (btn) setVisualStyle(btn.dataset.stylePreset);
 });
-
-previewArea.addEventListener('change', (e) => {
-  if (e.target && e.target.id === 'editorVisualStyle') {
-    setVisualStyle(e.target.value, { persist: true });
-  }
+document.getElementById('visualStyleGroups')?.addEventListener('click', (e) => {
+  const btn = e.target.closest('[data-style-card]');
+  if (!btn) return;
+  const id = btn.dataset.styleCard;
+  const selected = new Set(parseComboIds(currentVisualStyle()));
+  if (selected.has(id)) selected.delete(id);
+  else selected.add(id);
+  const nextList = Array.from(selected);
+  if (nextList.length === 0) setVisualStyle('auto');
+  else if (nextList.length === 1) setVisualStyle(nextList[0]);
+  else setVisualStyle(`combo:${nextList.join(',')}`);
 });
 function currentLanguage() {
   const value = languageSelect?.value || 'auto';
@@ -285,6 +408,7 @@ async function loadSettings() {
     if (localVisualStyleSelect) {
       localVisualStyleSelect.value = settings.localVisualStyle || 'auto';
     }
+    updateVisualStyleLabels();
   } catch (err) {
     console.error('Failed to load settings:', err);
   }
@@ -1358,6 +1482,7 @@ async function generateFinalPPT() {
 }
 
 previewArea.addEventListener('click', (e) => {
+  if (e.target.closest('#editorStylePickerBtn')) openVisualStylePicker();
   if (e.target.closest('#generateImgBtn')) generateAllImages();
   if (e.target.closest('#fillImagesBtn')) generateAllImages({ onlyMissing: true });
   if (e.target.closest('#createPptBtn')) generateFinalPPT();
@@ -1839,10 +1964,7 @@ function renderEditablePages() {
         </div>
       </div>
       <div class="editor-subbar">
-        <label class="editor-style-label" for="editorVisualStyle" style="font-size:12px;color:var(--text-muted);margin:0 4px 0 0;white-space:nowrap;">配图风格</label>
-        <select id="editorVisualStyle" class="form-select form-select-sm" style="width:auto;min-width:170px;" title="选择本地 3D 配图视觉风格">
-          ${VISUAL_STYLE_OPTIONS.map((opt) => `<option value="${opt.id}" ${currentVisualStyle() === opt.id ? 'selected' : ''}>${escapeHtml(opt.label)}</option>`).join('')}
-        </select>
+        <button id="editorStylePickerBtn" class="btn btn-outline-primary btn-sm" type="button" title="点击弹出并自由组合 17 种 3D 配图风格">配图风格：${escapeHtml(visualStyleSummary())}</button>
         <button id="exportPdfBtn" class="btn btn-quiet btn-sm" type="button" title="按当前 16:9 预览导出 PDF 文档">导出 PDF</button>
         <button id="exportPngBtn" class="btn btn-quiet btn-sm" type="button" title="按当前 16:9 预览逐页导出 PNG 图片（保存到所选文件名所在的文件夹）">导出 PNG</button>
         <button id="importOutlineBtn" class="btn btn-quiet btn-sm" type="button" title="从 JSON / Markdown 文件导入大纲并替换当前大纲">导入大纲</button>

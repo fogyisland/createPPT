@@ -79,28 +79,69 @@ const MOTIFS = [
 
 const MOTIF_IDS = MOTIFS.map((motif) => motif.id);
 
-const VISUAL_STYLES = [
-  { id: 'auto', label: '智能混搭（每页自动变化）' },
-  { id: 'studio3d', label: '3D 深邃空间' },
-  { id: 'frosted', label: '极光磨砂玻璃' },
-  { id: 'editorial', label: '纸感立体海报' },
-  { id: 'clay', label: '柔和 3D 黏土' },
-  { id: 'neon', label: '暗夜霓虹线框' },
-  { id: 'blueprint', label: '3D 精密蓝图' },
-  { id: 'duotone', label: '双色撞色波普' },
-  { id: 'metallic', label: '液态金属光泽' },
-  { id: 'minimal3d', label: '极简留白立体' }
+const VISUAL_STYLE_GROUPS = [
+  {
+    id: 'tech',
+    label: '科技与未来',
+    styles: [
+      { id: 'studio3d', label: '3D 深邃空间', desc: '深色棚拍光影 + 立体投影' },
+      { id: 'neon', label: '暗夜霓虹线框', desc: '黑曜石底 + 透视激光网格' },
+      { id: 'blueprint', label: '3D 精密蓝图', desc: '工程制图网格 + 标尺圆环' },
+      { id: 'metallic', label: '液态金属光泽', desc: '高反光金属渐变 + 暗调舞台' },
+      { id: 'cybergrid', label: '赛博矩阵光束', desc: '暗紫电光 + 高密科技矩阵' }
+    ]
+  },
+  {
+    id: 'business',
+    label: '商务与咨询',
+    styles: [
+      { id: 'editorial', label: '纸感立体海报', desc: '浅暖纸感底 + 瑞士网格' },
+      { id: 'minimal3d', label: '极简留白立体', desc: '纯净浅灰留白 + 精致色块' },
+      { id: 'corporate_glass', label: '商务磨砂透视', desc: '稳重深蓝底 + 透明玻璃层' },
+      { id: 'monolith', label: '高端黑金石碑', desc: '深炭黑底 + 高对比亮金棱线' }
+    ]
+  },
+  {
+    id: 'creative',
+    label: '创意与发布',
+    styles: [
+      { id: 'frosted', label: '极光磨砂玻璃', desc: '极光渐变底 + 通透磨砂框' },
+      { id: 'duotone', label: '双色撞色波普', desc: '主辅色强撞 + 纯白高光' },
+      { id: 'gradient_mesh', label: '弥散渐变流体', desc: '多点彩色弥散光斑' },
+      { id: 'sunset_glow', label: '落日暖光剪影', desc: '暖调余晖渐变 + 柔光轮廓' }
+    ]
+  },
+  {
+    id: 'soft',
+    label: '柔和与人文',
+    styles: [
+      { id: 'clay', label: '柔和 3D 黏土', desc: '柔光粉彩 + 奶油质感体块' },
+      { id: 'pastel_paper', label: '莫兰迪拼贴纸艺', desc: '低饱和柔雅纸艺层次' },
+      { id: 'nordic_mist', label: '北欧雾面极简', desc: '冷灰雾面质感 + 克制线条' },
+      { id: 'warm_sand', label: '暖沙建筑光影', desc: '暖米沙色 + 柔和建筑投影' }
+    ]
+  }
 ];
 
-const CONCRETE_STYLES = [
-  'studio3d', 'frosted', 'editorial', 'clay', 'neon',
-  'blueprint', 'duotone', 'metallic', 'minimal3d'
+const VISUAL_STYLES = [
+  { id: 'auto', label: '智能混搭（按主题自动组合）' },
+  ...VISUAL_STYLE_GROUPS.flatMap((group) => group.styles)
 ];
+
+const CONCRETE_STYLES = VISUAL_STYLE_GROUPS.flatMap((group) => group.styles.map((s) => s.id));
 
 function normalizeVisualStyle(value) {
-  const key = String(value || '').trim().toLowerCase();
-  if (key === 'auto') return 'auto';
-  return CONCRETE_STYLES.includes(key) ? key : '';
+  const raw = String(value || '').trim();
+  const lower = raw.toLowerCase();
+  if (lower === 'auto') return 'auto';
+  if (lower.startsWith('combo:')) {
+    const picked = lower.slice(6).split(',').map((s) => s.trim()).filter((s) => CONCRETE_STYLES.includes(s));
+    const unique = Array.from(new Set(picked));
+    if (unique.length === 1) return unique[0];
+    if (unique.length > 1) return `combo:${unique.join(',')}`;
+    return 'auto';
+  }
+  return CONCRETE_STYLES.includes(lower) ? lower : '';
 }
 
 function escXml(value) {
@@ -167,6 +208,11 @@ function pickStylePool(topic = '', page = null, direction = 'auto') {
 
 function resolveVisualStyle(style, index = 0, seed = '', context = null) {
   const normalized = normalizeVisualStyle(style);
+  if (normalized && normalized.startsWith('combo:')) {
+    const comboPool = normalized.slice(6).split(',');
+    const pick = (Math.abs(Number(index) || 0) + hashString(String(seed || 'slide'))) % comboPool.length;
+    return comboPool[pick];
+  }
   if (normalized && normalized !== 'auto') return normalized;
   const pool = context
     ? pickStylePool(context.topic, context.page, context.direction)
@@ -355,6 +401,86 @@ function buildPalette(theme, styleId = 'studio3d') {
       isLightBg: true
     };
   }
+  if (styleId === 'cybergrid') {
+    return {
+      ...base,
+      deepA: '090418',
+      deepB: mixColors(theme.primary, '0A051E', 0.25),
+      deepC: mixColors(theme.accent, '050210', 0.22),
+      hot: ensureContrast(theme.accent, '090418', 5.0, 'FFFFFF')
+    };
+  }
+  if (styleId === 'corporate_glass') {
+    return {
+      ...base,
+      deepA: mixColors(theme.secondary, '0F172A', 0.65),
+      deepB: mixColors(theme.primary, '0F172A', 0.58),
+      deepC: mixColors(theme.primary, '1E293B', 0.72)
+    };
+  }
+  if (styleId === 'monolith') {
+    return {
+      ...base,
+      deepA: '121316',
+      deepB: '1A1C20',
+      deepC: mixColors(theme.primary, '0B0C0E', 0.16),
+      lit: mixColors(theme.accent, 'FFFFFF', 0.45),
+      shade: '090A0C'
+    };
+  }
+  if (styleId === 'gradient_mesh') {
+    return {
+      ...base,
+      deepA: mixColors(theme.primary, '312E81', 0.55),
+      deepB: mixColors(theme.accent, '1E1B4B', 0.48),
+      deepC: mixColors(theme.secondary, '0F172A', 0.6)
+    };
+  }
+  if (styleId === 'sunset_glow') {
+    return {
+      ...base,
+      deepA: mixColors(theme.primary, '431407', 0.45),
+      deepB: mixColors(theme.accent, '7C2D12', 0.42),
+      deepC: mixColors(theme.secondary, '1C1917', 0.55)
+    };
+  }
+  if (styleId === 'pastel_paper') {
+    const bg = mixColors(theme.primary, 'F5F3EE', 0.12);
+    return {
+      ...base,
+      deepA: bg,
+      deepB: mixColors(theme.accent, 'FAF8F5', 0.15),
+      deepC: mixColors(theme.secondary, 'EDE9E0', 0.14),
+      lit: mixColors(theme.primary, 'FFFFFF', 0.45),
+      shade: mixColors(theme.secondary, '475569', 0.52),
+      frameInk: theme.ink || '334155',
+      isLightBg: true
+    };
+  }
+  if (styleId === 'nordic_mist') {
+    return {
+      ...base,
+      deepA: 'EEF2F6',
+      deepB: 'F8FAFC',
+      deepC: mixColors(theme.primary, 'E2E8F0', 0.12),
+      lit: mixColors(theme.primary, 'FFFFFF', 0.38),
+      shade: mixColors(theme.secondary, '334155', 0.68),
+      frameInk: '334155',
+      isLightBg: true
+    };
+  }
+  if (styleId === 'warm_sand') {
+    return {
+      ...base,
+      deepA: 'F7F1E8',
+      deepB: 'FBF8F3',
+      deepC: mixColors(theme.primary, 'EFE5D8', 0.14),
+      lit: mixColors(theme.primary, 'FFFFFF', 0.35),
+      shade: mixColors(theme.secondary, '44403C', 0.65),
+      frameInk: '44403C',
+      isLightBg: true
+    };
+  }
   return base;
 }
 
@@ -461,12 +587,12 @@ function backgroundLayer(p, rnd, styleId = 'studio3d') {
   const haloR = between(rnd, 380, 500);
   const blurX = between(rnd, 180, 820);
   const blurY = between(rnd, 740, 1020);
-  if (styleId === 'editorial' || styleId === 'clay' || styleId === 'minimal3d') {
+  if (['editorial', 'clay', 'minimal3d', 'pastel_paper', 'nordic_mist', 'warm_sand'].includes(styleId)) {
     const gridStroke = hex(p.primary);
     return `<rect width="${CANVAS_W}" height="${CANVAS_H}" fill="url(#bg)"/>
-      <circle cx="${r2(haloX)}" cy="${r2(haloY)}" r="${r2(haloR)}" fill="url(#halo)" opacity="${styleId === 'minimal3d' ? 0.14 : 0.28}"/>
+      <circle cx="${r2(haloX)}" cy="${r2(haloY)}" r="${r2(haloR)}" fill="url(#halo)" opacity="${styleId === 'minimal3d' || styleId === 'nordic_mist' ? 0.14 : 0.28}"/>
       <circle cx="${r2(blurX)}" cy="${r2(blurY)}" r="${r2(between(rnd, 240, 340))}" fill="${hex(p.glow)}" opacity="${styleId === 'minimal3d' ? 0.08 : 0.16}" filter="url(#blur)"/>
-      ${styleId === 'editorial' ? `<g stroke="${gridStroke}" stroke-opacity="0.07" stroke-width="1.5"><line x1="120" y1="0" x2="120" y2="1200"/><line x1="880" y1="0" x2="880" y2="1200"/><line x1="0" y1="220" x2="1000" y2="220"/><line x1="0" y1="980" x2="1000" y2="980"/></g>` : ''}
+      ${styleId === 'editorial' || styleId === 'nordic_mist' ? `<g stroke="${gridStroke}" stroke-opacity="0.07" stroke-width="1.5"><line x1="120" y1="0" x2="120" y2="1200"/><line x1="880" y1="0" x2="880" y2="1200"/><line x1="0" y1="220" x2="1000" y2="220"/><line x1="0" y1="980" x2="1000" y2="980"/></g>` : ''}
       <ellipse cx="500" cy="990" rx="340" ry="56" fill="url(#floorShadow)" opacity="${styleId === 'minimal3d' ? 0.18 : 0.24}"/>`;
   }
   if (styleId === 'blueprint') {
@@ -478,18 +604,18 @@ function backgroundLayer(p, rnd, styleId = 'studio3d') {
       <circle cx="500" cy="590" r="390" fill="none" stroke="${WHITE}" stroke-opacity="0.16" stroke-width="1.5" stroke-dasharray="8 8"/>
       <ellipse cx="500" cy="990" rx="340" ry="56" fill="url(#floorShadow)" opacity="0.5"/>`;
   }
-  if (styleId === 'frosted') {
+  if (styleId === 'frosted' || styleId === 'corporate_glass' || styleId === 'gradient_mesh') {
     return `<rect width="${CANVAS_W}" height="${CANVAS_H}" fill="url(#bg)"/>
       <circle cx="${r2(haloX)}" cy="${r2(haloY)}" r="${r2(haloR * 1.15)}" fill="${hex(p.glow)}" opacity="0.34" filter="url(#blur)"/>
       <circle cx="${r2(blurX)}" cy="${r2(blurY)}" r="${r2(between(rnd, 280, 380))}" fill="${hex(p.soft)}" opacity="0.26" filter="url(#blur)"/>
       <rect x="64" y="64" width="872" height="1072" rx="44" fill="url(#glass)" stroke="${WHITE}" stroke-opacity="0.28" stroke-width="2"/>
       <ellipse cx="500" cy="990" rx="340" ry="60" fill="url(#floorShadow)" opacity="0.52"/>`;
   }
-  const gridOpacity = styleId === 'neon' ? 0.22 : 1;
+  const gridOpacity = styleId === 'neon' || styleId === 'cybergrid' ? 0.24 : 1;
   return `<rect width="${CANVAS_W}" height="${CANVAS_H}" fill="url(#bg)"/>
     <rect width="${CANVAS_W}" height="${CANVAS_H}" fill="url(#dotGrid)" opacity="${gridOpacity}"/>
-    ${styleId === 'neon' ? `<g stroke="${hex(p.glow)}" stroke-opacity="0.14" stroke-width="1"><line x1="0" y1="960" x2="1000" y2="960"/><line x1="500" y1="780" x2="100" y2="1200"/><line x1="500" y1="780" x2="900" y2="1200"/><line x1="500" y1="780" x2="320" y2="1200"/><line x1="500" y1="780" x2="680" y2="1200"/></g>` : ''}
-    <circle cx="${r2(haloX)}" cy="${r2(haloY)}" r="${r2(haloR)}" fill="url(#halo)" opacity="${styleId === 'neon' ? 0.92 : 0.82}"/>
+    ${styleId === 'neon' || styleId === 'cybergrid' ? `<g stroke="${hex(p.glow)}" stroke-opacity="0.16" stroke-width="1"><line x1="0" y1="960" x2="1000" y2="960"/><line x1="500" y1="780" x2="100" y2="1200"/><line x1="500" y1="780" x2="900" y2="1200"/><line x1="500" y1="780" x2="320" y2="1200"/><line x1="500" y1="780" x2="680" y2="1200"/></g>` : ''}
+    <circle cx="${r2(haloX)}" cy="${r2(haloY)}" r="${r2(haloR)}" fill="url(#halo)" opacity="${styleId === 'neon' || styleId === 'cybergrid' ? 0.92 : 0.82}"/>
     <circle cx="${r2(blurX)}" cy="${r2(blurY)}" r="${r2(between(rnd, 240, 340))}" fill="${hex(p.glow)}" opacity="0.18" filter="url(#blur)"/>
     <ellipse cx="500" cy="990" rx="350" ry="64" fill="url(#floorShadow)" opacity="0.72"/>
     <rect y="820" width="${CANVAS_W}" height="380" fill="url(#fade)"/>`;
@@ -909,6 +1035,7 @@ module.exports = {
   CANVAS_ASPECT,
   MOTIFS,
   MOTIF_IDS,
+  VISUAL_STYLE_GROUPS,
   VISUAL_STYLES,
   CONCRETE_STYLES,
   normalizeMotif,

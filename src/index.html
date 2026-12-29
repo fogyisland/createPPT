@@ -327,23 +327,13 @@
                 </div>
 
                 <div id="imageLocalInfo" class="local-image-info">
-                  <strong>完全离线渲染（3D 视觉引擎）</strong>
-                  <span>依据页面语义与当前配色绘制 3D 立体插画，不产生任何 API 费用。</span>
-                  <div class="field-group" style="margin-top: 10px; margin-bottom: 0;">
-                    <label class="form-label" for="localVisualStyle">本地配图风格</label>
-                    <select id="localVisualStyle" class="form-select">
-                      <option value="auto">智能混搭（每页自动变化，避免雷同）</option>
-                      <option value="studio3d">3D 深邃空间</option>
-                      <option value="frosted">极光磨砂玻璃</option>
-                      <option value="editorial">纸感立体海报</option>
-                      <option value="clay">柔和 3D 黏土</option>
-                      <option value="neon">暗夜霓虹线框</option>
-                      <option value="blueprint">3D 精密蓝图</option>
-                      <option value="duotone">双色撞色波普</option>
-                      <option value="metallic">液态金属光泽</option>
-                      <option value="minimal3d">极简留白立体</option>
-                    </select>
+                  <strong>完全离线渲染（3D 视觉引擎 · 17 种主题关联风格）</strong>
+                  <span>依据页面语义、当前配色与主题词绘制 3D 立体插画，不产生任何 API 费用。</span>
+                  <div class="d-flex align-items-center justify-content-between gap-2 mt-2">
+                    <span id="settingsVisualStyleLabel" class="form-text m-0">当前风格：智能混搭（按主题自动组合）</span>
+                    <button type="button" id="openStylePickerFromSettings" class="btn btn-outline-primary btn-sm">选择 / 组合风格</button>
                   </div>
+                  <input type="hidden" id="localVisualStyle" value="auto">
                 </div>
 
                 <div id="imageCloudConfig" class="d-none">
@@ -496,6 +486,31 @@
               <li>导出可编辑 .pptx，附讲者备注</li>
             </ul>
           </section>
+        </div>
+      </div>
+    </div>
+
+    <div class="modal fade" id="visualStyleModal" tabindex="-1" aria-labelledby="visualStyleModalLabel" aria-hidden="true">
+      <div class="modal-dialog modal-lg modal-dialog-scrollable">
+        <div class="modal-content">
+          <div class="modal-header">
+            <div>
+              <h5 class="modal-title" id="visualStyleModalLabel">选择 / 组合 3D 配图风格</h5>
+              <div class="form-text m-0">可点选「智能混搭」或预设组合，也可自由多选 2 个以上风格形成专属组合（全部自动关联当前主题色）</div>
+            </div>
+            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button>
+          </div>
+          <div class="modal-body">
+            <div id="visualStylePresets" class="style-presets"></div>
+            <div id="visualStyleGroups"></div>
+          </div>
+          <div class="modal-footer justify-content-between">
+            <span id="visualStyleModalSummary" class="form-text m-0"></span>
+            <div class="d-flex gap-2">
+              <button type="button" class="btn btn-outline-secondary btn-sm" id="visualStyleResetBtn">恢复智能混搭</button>
+              <button type="button" class="btn btn-primary btn-sm" data-bs-dismiss="modal">完成</button>
+            </div>
+          </div>
         </div>
       </div>
     </div>
