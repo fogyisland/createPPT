@@ -99,6 +99,39 @@ let templates = [];
 let savedTemplateId = '';
 const DEFAULT_TEMPLATE_HINT = '选择模板会同时套用推荐配色、内容方向与建议页数。';
 
+const VISUAL_STYLE_OPTIONS = [
+  { id: 'auto', label: '智能混搭（每页自动变化）' },
+  { id: 'studio3d', label: '3D 深邃空间' },
+  { id: 'frosted', label: '极光磨砂玻璃' },
+  { id: 'editorial', label: '纸感立体海报' },
+  { id: 'clay', label: '柔和 3D 黏土' },
+  { id: 'neon', label: '暗夜霓虹线框' }
+];
+
+function currentVisualStyle() {
+  return localVisualStyleSelect?.value || 'auto';
+}
+
+function setVisualStyle(value, { persist = true } = {}) {
+  const next = VISUAL_STYLE_OPTIONS.some((item) => item.id === value) ? value : 'auto';
+  if (localVisualStyleSelect) localVisualStyleSelect.value = next;
+  const editorSelect = document.getElementById('editorVisualStyle');
+  if (editorSelect) editorSelect.value = next;
+  if (persist) {
+    window.electronAPI.saveSettings({ localVisualStyle: next })
+      .catch((err) => console.warn('保存配图风格失败:', err.message || err));
+  }
+}
+
+localVisualStyleSelect?.addEventListener('change', () => {
+  setVisualStyle(localVisualStyleSelect.value, { persist: true });
+});
+
+previewArea.addEventListener('change', (e) => {
+  if (e.target && e.target.id === 'editorVisualStyle') {
+    setVisualStyle(e.target.value, { persist: true });
+  }
+});
 function currentLanguage() {
   const value = languageSelect?.value || 'auto';
   return value === 'zh' || value === 'en' ? value : 'auto';
@@ -1798,6 +1831,10 @@ function renderEditablePages() {
         </div>
       </div>
       <div class="editor-subbar">
+        <label class="editor-style-label" for="editorVisualStyle" style="font-size:12px;color:var(--text-muted);margin:0 4px 0 0;white-space:nowrap;">配图风格</label>
+        <select id="editorVisualStyle" class="form-select form-select-sm" style="width:auto;min-width:170px;" title="选择本地 3D 配图视觉风格">
+          ${VISUAL_STYLE_OPTIONS.map((opt) => `<option value="${opt.id}" ${currentVisualStyle() === opt.id ? 'selected' : ''}>${escapeHtml(opt.label)}</option>`).join('')}
+        </select>
         <button id="exportPdfBtn" class="btn btn-quiet btn-sm" type="button" title="按当前 16:9 预览导出 PDF 文档">导出 PDF</button>
         <button id="exportPngBtn" class="btn btn-quiet btn-sm" type="button" title="按当前 16:9 预览逐页导出 PNG 图片（保存到所选文件名所在的文件夹）">导出 PNG</button>
         <button id="importOutlineBtn" class="btn btn-quiet btn-sm" type="button" title="从 JSON / Markdown 文件导入大纲并替换当前大纲">导入大纲</button>
