@@ -996,6 +996,22 @@ const DRAWERS = {
   horizon: drawHorizon
 };
 
+function styleCssLayer(p, styleId) {
+  if (styleId === 'blueprint') {
+    return `<style>.scene-art polygon,.scene-art rect,.scene-art circle,.scene-art ellipse{fill-opacity:0.24 !important;stroke:${WHITE} !important;stroke-opacity:0.82 !important;stroke-width:2px !important;}</style>`;
+  }
+  if (styleId === 'neon' || styleId === 'cybergrid') {
+    return `<style>.scene-art polygon,.scene-art rect{fill-opacity:0.22 !important;stroke:${hex(p.hot)} !important;stroke-opacity:0.92 !important;stroke-width:2.4px !important;}</style>`;
+  }
+  if (styleId === 'duotone') {
+    return `<style>.scene-art polygon,.scene-art rect{stroke:${hex(p.deepA)} !important;stroke-opacity:0.55 !important;stroke-width:2.5px !important;}</style>`;
+  }
+  if (styleId === 'clay') {
+    return `<style>.scene-art polyline,.scene-art line{stroke-opacity:0.15 !important;}</style>`;
+  }
+  return '';
+}
+
 function buildVisualSvg({ theme, motif, seed, style, index = 0, page = null, topic = '', direction = 'auto' }) {
   const motifId = normalizeMotif(motif) || 'spark';
   const styleId = resolveVisualStyle(style, index, seed || motifId, { topic, page, direction });
@@ -1005,8 +1021,9 @@ function buildVisualSvg({ theme, motif, seed, style, index = 0, page = null, top
   const drawer = DRAWERS[motifId];
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${CANVAS_W} ${CANVAS_H}" preserveAspectRatio="xMidYMid slice" width="100%" height="100%" role="img" aria-label="${motifLabel(motifId)}">
     ${svgDefs(palette)}
+    ${styleCssLayer(palette, styleId)}
     ${backgroundLayer(palette, rnd, styleId)}
-    <g>${drawer(palette, rnd, tokens)}</g>
+    <g class="scene-art">${drawer(palette, rnd, tokens)}</g>
     ${frameLayer(palette, styleId, tokens)}
     ${accentDots(palette, rnd)}
   </svg>`;

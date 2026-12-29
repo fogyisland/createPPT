@@ -230,16 +230,29 @@ function openVisualStylePicker() {
   }
 }
 
-function setVisualStyle(value, { persist = true } = {}) {
+function setVisualStyle(value, { persist = true, redraw = true } = {}) {
   const raw = String(value || 'auto').trim();
   const next = raw === 'auto' || raw.startsWith('combo:') || VISUAL_STYLE_OPTIONS.some((item) => item.id === raw)
     ? raw
     : 'auto';
+  const changed = currentVisualStyle() !== next;
   if (localVisualStyleSelect) localVisualStyleSelect.value = next;
   renderVisualStyleModal();
   if (persist) {
     window.electronAPI.saveSettings({ localVisualStyle: next })
       .catch((err) => console.warn('保存配图风格失败:', err.message || err));
+  }
+  if (redraw && changed && !activeImageJob) {
+    const localIndexes = Object.keys(generatedImages).map(Number)
+      .filter((i) => generatedImageMeta[i] && generatedImageMeta[i].provider === 'local');
+    if (localIndexes.length > 0) {
+      statusText.textContent = `正在按「${visualStyleSummary(next)}」重绘本地配图...`;
+      redrawLocalImagesForTheme(localIndexes)
+        .then((result) => {
+          if (result && result.done > 0) statusText.textContent = `已按新风格重绘 ${result.done} 张本地配图`;
+        })
+        .catch((err) => console.warn('切换风格重绘配图失败:', err.message || err));
+    }
   }
 }
 
@@ -1961,13 +1974,13 @@ function renderEditablePages() {
         </div>
         <div class="editor-actions">
           <button id="repairOutlineBtn" class="btn btn-outline-secondary btn-sm" type="button" title="自动检查内容问题（占位文本、标题过长、要点过多等），只重写有问题的页面">AI 质检修复</button>
+          <button id="editorStylePickerBtn" class="btn btn-outline-primary btn-sm" type="button" title="点击弹出并自由组合 17 种 3D 配图风格">配图风格：${escapeHtml(visualStyleSummary())}</button>
           <button id="generateImgBtn" class="btn btn-outline-primary btn-sm" type="button" title="按当前配色生成配图，可在设置中切换本地生图 / 基于云端 AI 生图">生成配图</button>
           <button id="fillImagesBtn" class="btn btn-outline-primary btn-sm" type="button" title="只补齐还没有配图的页面，已配图的页面保持不动">补齐缺图</button>
           <button id="createPptBtn" class="btn btn-success btn-sm" type="button">生成 PPT</button>
         </div>
       </div>
       <div class="editor-subbar">
-        <button id="editorStylePickerBtn" class="btn btn-outline-primary btn-sm" type="button" title="点击弹出并自由组合 17 种 3D 配图风格">配图风格：${escapeHtml(visualStyleSummary())}</button>
         <button id="exportPdfBtn" class="btn btn-quiet btn-sm" type="button" title="按当前 16:9 预览导出 PDF 文档">导出 PDF</button>
         <button id="exportPngBtn" class="btn btn-quiet btn-sm" type="button" title="按当前 16:9 预览逐页导出 PNG 图片（保存到所选文件名所在的文件夹）">导出 PNG</button>
         <button id="importOutlineBtn" class="btn btn-quiet btn-sm" type="button" title="从 JSON / Markdown 文件导入大纲并替换当前大纲">导入大纲</button>
