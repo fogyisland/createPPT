@@ -113,16 +113,12 @@ function getDirection(id) {
 function describeDirection(id) {
   const direction = getDirection(id);
   const autoNote = direction.id === DEFAULT_DIRECTION_ID
-    ? '（先根据主题判断最合适的场景，再按该场景的受众、语气与叙事习惯撰写）'
+    ? '（先根据主题判断最合适的场景）'
     : '';
   return [
-    '【内容方向】',
-    `方向：${direction.label}${autoNote}`,
-    `目标受众：${direction.audience}`,
-    `核心目的：${direction.goal}`,
-    `语气风格：${direction.tone}`,
-    `叙事结构：${direction.structure}`,
-    `证据偏好：${direction.evidence}`,
+    `【内容方向】方向：${direction.label}${autoNote}`,
+    `目标受众：${direction.audience}｜核心目的：${direction.goal}｜语气风格：${direction.tone}`,
+    `叙事结构：${direction.structure}｜证据偏好：${direction.evidence}`,
     `需要避免：${direction.avoid}`
   ].join('\n');
 }

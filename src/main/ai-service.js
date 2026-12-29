@@ -1,7 +1,9 @@
 const MODELS_TIMEOUT_MS = 15000;
 const { THEMES } = require('./themes');
 const { describeThemeGuides } = require('./theme-guide');
-const { describeMotifGuides, MOTIF_IDS } = require('./visual-art');
+const {
+  CORE_THEORY_SKILL, COMPACT_LAYOUT_SKILL, COMPACT_COPY_RULES, compactMotifList, buildChapterRule
+} = require('./ppt-skill');
 const { normalizeOutlinePlan, normalizePage } = require('./outline-schema');
 const { auditOutline } = require('./slide-qa');
 const { extractOutlinePlan, repairJsonText } = require('./json-repair');
@@ -23,15 +25,10 @@ function buildReferenceSection(reference) {
   const name = String(reference.fileName || '参考资料').trim().slice(0, 80);
   const excerpt = text.length > MAX_REFERENCE_CHARS ? text.slice(0, MAX_REFERENCE_CHARS) : text;
   const count = text.length > MAX_REFERENCE_CHARS
-    ? `资料共 ${text.length} 字，以下为前 ${MAX_REFERENCE_CHARS} 字节选`
-    : `资料共 ${text.length} 字`;
-  return `\n\n【参考资料】
-文件名：${name}（${count}）
-使用要求：
-· 只引用资料中明确出现的事实、数据、案例与观点，不得编造或改动数字；资料未覆盖的部分可基于主题常识补充，但不要虚构具体数据。
-· 把资料提炼成观点句与要点，不要逐字照抄原文或整页粘贴段落。
-· 资料与主题冲突或无关时，以主题为准。
-资料正文：
+    ? `共${text.length}字，取前 ${MAX_REFERENCE_CHARS} 字节选`
+    : `共${text.length}字`;
+  return `\n\n【参考资料】${name}（${count}）
+要求：仅引用资料中的事实与数据，不得编造或改动数字；提炼为观点与要点，不整段照抄；与主题冲突时以主题为准。
 """
 ${excerpt}
 """`;
@@ -53,66 +50,26 @@ async function fetchWithTimeout(url, options, timeoutMs, externalSignal) {
   }
 }
 
-function chapterBudget(pages) {
-  const totalPages = Number(pages);
-  if (!Number.isFinite(totalPages) || totalPages < 5) {
-    return '当前页数少于 5 页时不强制单独章节页，但仍需按逻辑层次组织内容。';
-  }
-  const bodyPages = totalPages - 3;
-  const minChapters = Math.max(1, Math.round(bodyPages / 4));
-  return `本稿共 ${totalPages} 页：扣除封面、目录、「总结与行动」后正文 ${bodyPages} 页，正文至少包含 ${minChapters} 个章节页，每章 = 1 个章节页 + 1–4 个内容页（页数紧张时 1 个内容页即可，页数充足时 2–4 个内容页）。`;
-}
-
 function buildOutlinePrompt(topic, pages, directionId = DEFAULT_DIRECTION_ID, reference = null, language = 'auto') {
   const direction = getDirection(directionId);
   const referenceSection = buildReferenceSection(reference);
-  return `你是一位顶级咨询公司的 PPT 内容策划总监，请遵循演示文稿的经典理论框架（开头—主体—结尾，结论先行、以上统下、逻辑递进、首尾呼应），围绕下面的主题，为「${direction.label}」这一内容方向的听众策划一份刚好 ${pages} 页的演示文稿。
+  return `你是咨询公司 PPT 策划总监，围绕主题为「${direction.label}」策划刚好 ${pages} 页的演示文稿。
 
 主题：${topic}
-
 ${describeDirection(direction.id)}
 
-【演示文稿理论框架】
-· 开头（建立共识）：第 1 页封面给出观点式主标题与一句话副标题；第 2 页目录勾勒全篇逻辑主线（目录由章节页自动生成，本页留空）。
-· 主体（论证展开）：正文必须分节，有节才有重点；按「为什么 → 是什么 → 怎么做 → 会怎样」的论证链推进，每章以章节页开场，章内按「结论 → 依据 → 行动」组织内容页；每页只讲一个论点，标题就是这一页的结论。
-· 结尾（总结升华）：大纲最后一页固定为「总结与行动」页，回顾 2–4 条核心结论并给出下一步行动或展望；程序会在它之后自动追加一页「Thanks」作为全篇终点，Thanks 不写入 outline。
+${CORE_THEORY_SKILL}
+分节要求：${buildChapterRule(pages)}
 
-只输出一个合法 JSON 对象（不要 Markdown 代码块、不要任何额外说明），结构如下：
-{
-  "title": "演示文稿主标题（有观点、有张力，12–24 字）",
-  "outline": [
-    {"page": 1, "title": "封面", "summary": "一句话副标题", "content": [], "notes": "开场白", "visual": "horizon"},
-    {"page": 2, "title": "目录", "summary": "", "content": [], "notes": "介绍本次分享的脉络", "visual": "compass"},
-    {"page": 3, "title": "第一部分 章节名", "summary": "本章要回答的核心问题（一句话）", "content": ["子议题 1", "子议题 2"], "notes": "章节转场语", "visual": "layers"},
-    {"page": 4, "title": "结论式页标题", "summary": "内容主旨：一句话说清这一页的核心判断（18–42 字）", "content": ["要点 1：具体事实、依据或做法（14–36 字）", "要点 2：……", "要点 3：……"], "notes": "这一页的讲解要点", "visual": "growth"}
-  ]
-}
+只输出合法 JSON（无代码块/多余文字）：
+{"title":"主标题(12-24字)","outline":[{"page":1,"title":"封面","summary":"副标题","content":[],"notes":"开场白","visual":"horizon"},{"page":2,"title":"目录","summary":"","content":[],"notes":"导读","visual":"compass"},{"page":3,"title":"第一部分 章节名","summary":"核心议题","content":["子议题1","子议题2"],"notes":"转场","visual":"layers"},{"page":4,"title":"结论式页标题","summary":"一句话判断(18-42字)","content":["要点1(14-36字)","要点2","要点3"],"notes":"口语备注","visual":"growth"}]}
 
-【硬性要求】
-1. outline 必须恰好 ${pages} 页（不含自动追加的 Thanks 页），page 从 1 连续编号；第 1 页固定为封面（summary 写副标题），第 2 页固定为目录（summary 与 content 留空，目录由各章节页自动生成），第 ${pages} 页固定为「总结与行动」页（标题写结论，summary 与 3–5 条要点齐全），禁止写成章节页或结尾页。
-2. 正文必须用「节」组织（有节才有重点）：${chapterBudget(pages)}
-   · 每章以章节页开场，章节页标题严格写成「第一部分 章节名」「第二部分 章节名」……，summary 写本章核心议题，content 写 1–3 条子议题；章节页后安排 1–4 个内容页。章节按「背景与问题 → 洞察与方案 → 路径与证据 → 行动与展望」推进，不平行罗列；除总结页外，每个内容页都必须归属于某一章，禁止跳过分节直接堆砌内容页。
-   · 5 页示例：第 1 页封面、第 2 页目录、第 3 页「第一部分 章节名」（章节页）、第 4 页内容页（结论式标题 + summary + 3–5 条要点）、第 5 页「总结与行动」。
-3. 每个内容页必须同时具备三部分：结论式标题 + summary 内容主旨 + content 要点，缺一不可，禁止只写标题。
-   · 标题：结论式观点句，不超过 30 字，不要用「背景分析」「方案介绍」「总结」这类空泛标题。
-   · summary：一句话核心判断（18–42 字），回答「所以呢」，不得与标题重复，不得写成短语标签；它会显示在标题下方的主旨框里。
-   · content：3–5 条要点，每条 14–36 字，必须是含事实、依据、机制、做法或案例的完整短句；禁止名词短语堆砌、空泛口号或与 summary 重复；它会显示在主旨框下方的要点区。
-4. 根据内容形态选用下列页面，并严格套用书写约定，程序会自动匹配对应版式：
-   · 数据指标页（2–4 项）：每条写成「数值|说明」，如 "85%|教师备课效率提升"、"3.2倍|批改速度提升"。
-   · 图表页（3–6 项，同一单位）：每条写成「类别|数值」，如 "课前备课|85%"、"课后批改|70%"、"学情分析|60%"；标题含「趋势/增长/走势/变化」时程序自动画折线图，含「占比/构成/分布/份额」时自动画饼图，其余画条形图；没有可靠数据时不要编造精确数字，改用要点页或观点页。
-   · 表格页（表头 + 1–6 行，2–5 列）：每条一行，用「|」分隔且列数一致，第一行为表头，如 "维度|现状|目标"、"成本|高|可控"；适合多维对比，列数不要超过 5 列。
-   · 流程/路径页（3–5 项）：每条以「第一阶段」「第二步」「Step 1」等开头并接说明，如 "第一阶段 试点验证：选取 2–3 个学科跑通流程"。
-   · 时间线页（2–5 项）：每条以年份或阶段开头并用冒号接说明，如 "2024年：完成单校试点"、"短期：先稳住基本盘"。
-   · 分层架构页（2–5 项）：标题写「架构 / 分层 / 体系」等，每条写成「XX层：说明」，如 "应用层：面向教师的课堂工具"。
-   · 漏斗/金字塔页（3–6 项，同一单位且数值单调）：标题含「漏斗 / 转化 / 金字塔」，按「类别|数值」书写，如 "报名|1000"、"面试|420"。
-   · 对比页（恰好 2 条）：标题包含「对比」或「VS」，每条写成「对象：说明」，如 "传统备课：依赖个人经验，重复劳动多"。
-   · 多维度要点页（4–5 条）：每条写成「短标签：说明」（标签不超过 10 字），如 "课堂：实时互动与即时反馈"，自动匹配非对称网格。
-   · 金句/观点页：content 只写 1 条完整判断句（25–60 字），此时 summary 写支撑它的事实或背景。
-5. 叙事要有推进感：现状与问题 → 关键洞察 → 方案与路径 → 证据（数据/图表/对比）→ 行动与展望；相邻页面的形态必须错开，不要连续两页使用同一种写法或同一种版式；开篇提出的问题必须在结尾得到回应。
-6. 每页都必须填写 "notes"：1–3 句口语化的演讲备注（40–90 字），提示讲者这一页要讲的重点和过渡；封面、目录、章节页、总结页也要写。
-7. 每页填写 "visual"：从下面的视觉母题中选一个最贴合该页含义的 id（本地配图引擎会据此绘制与主题色一致的插画，不需要图片 API）：
-${describeMotifGuides()}
-8. 语言要求：${describeLanguage(language, topic).promptLine}${referenceSection}`;
+硬性约束：
+1. outline 恰好 ${pages} 页，page 从 1 连续编号；末页为总结与行动，相邻页面的形态必须错开。
+2. ${COMPACT_COPY_RULES}
+3. ${COMPACT_LAYOUT_SKILL}
+4. ${compactMotifList()}。
+5. 语言：${describeLanguage(language, topic).promptLine}${referenceSection}`;
 }
 
 function buildThemePrompt(topic, content) {
@@ -333,23 +290,11 @@ function parseOutlineReply(reply, topic, pages) {
 }
 
 function buildRepairPrompt(topic, pages, warnings, direction, language = 'auto') {
-  return `你是一位严谨的演示文稿内容编辑。下面的页面在自动质检中被指出问题，请只修复这些页面，保持原有观点与事实不变，不要编造数据。
-
-演示主题：${topic || '未命名演示'}
-${directionLine(direction)}
-需要修复的页面（JSON）：
-${JSON.stringify(pages, null, 2)}
-
-质检问题：
-${warnings.map((warning) => `- ${warning}`).join('\n')}
-
-修复要求：
-1. 只输出一个 JSON 数组（不要 Markdown 代码块、不要任何额外说明），每个元素完整描述一页：{"page": 页码, "title": "标题", "summary": "内容主旨", "content": ["要点"], "notes": "演讲备注", "visual": "母题 id"}。
-2. 标题写成结论式观点句且不超过 34 字；summary 写一句话核心判断（18–42 字，不与标题重复）；content 为 3–5 条、每条 14–36 字（最多 48 字）且含事实、依据或做法，仅 1 条完整判断句时不超过 85 字；禁止只写标题或名词短语。
-3. 保留原有写法约定：「数值|说明」「类别|数值」「行内用 | 分隔的表格行（首行表头）」「第一阶段 …」「对象：说明」。
-4. notes 写 1–3 句口语化讲解（40–90 字）；visual 从 ${MOTIF_IDS.join(' / ')} 中选择。
-5. 逐一消除上面列出的质检问题，页码必须与输入页面的 page 一致。
-6. 语言要求：${describeLanguage(language, topic).promptLine}`;
+  return `修复质检标出的页面，保持原观点与事实不变，勿编造数据。
+主题：${topic || '未命名演示'}｜${directionLine(direction)}
+待修页面：${JSON.stringify(pages, null, 2)}
+问题：\n${warnings.map((warning) => `- ${warning}`).join('\n')}
+要求：只输出 JSON 数组 [{"page":页码,"title":"标题","summary":"主旨","content":["要点"],"notes":"备注","visual":"母题id"}]；${COMPACT_COPY_RULES} 保留「数值|说明」「类别|数值」「|表格行」「第一阶段 …」「对象：说明」写法；${compactMotifList()}；逐一消除问题且页码一致；语言：${describeLanguage(language, topic).promptLine}`;
 }
 
 function parseLooseJson(candidate) {
@@ -455,22 +400,11 @@ function buildRevisePrompt(topic, page, pageNum, instruction, direction, languag
     notes: page.notes || '',
     visual: page.visual || ''
   };
-  return `你是一位演示文稿的内容编辑，只改写下面指定的这一页，其余页面不在本次任务范围内。
-
-演示主题：${topic || '未命名演示'}
-${directionLine(direction)}
-这是第 ${pageNum} 页，当前内容（JSON）：
-${JSON.stringify(current, null, 2)}
-
+  return `只改写第 ${pageNum} 页，保持未提及的事实与数据一致，勿编造新数据。
+主题：${topic || '未命名演示'}｜${directionLine(direction)}
+当前内容：${JSON.stringify(current, null, 2)}
 修改要求：${instruction}
-
-改写要求：
-1. 只输出一个 JSON 对象（不要 Markdown 代码块、不要任何额外说明）：{"title": "标题", "summary": "内容主旨", "content": ["要点"], "notes": "演讲备注", "visual": "母题 id"}。
-2. 只改动与修改要求相关的部分，其余观点、事实和数据必须与当前内容一致，不得编造新数据。
-3. 标题写成结论式观点句且不超过 34 字；summary 写一句话核心判断（18–42 字，不与标题重复）；content 为 3–5 条、每条 14–36 字（最多 48 字）且含事实、依据或做法，仅 1 条完整判断句时不超过 85 字；禁止只写标题或名词短语。
-4. 保留写法约定：「数值|说明」「类别|数值」「行内用 | 分隔的表格行（首行表头）」「第一阶段 …」「对象：说明」。
-5. notes 写 1–3 句口语化讲解（40–90 字）；visual 从 ${MOTIF_IDS.join(' / ')} 中选择。
-6. 语言要求：${describeLanguage(language, topic).promptLine}`;
+要求：只输出 JSON 对象 {"title":"标题","summary":"主旨","content":["要点"],"notes":"备注","visual":"母题id"}；${COMPACT_COPY_RULES} 保留「数值|说明」「类别|数值」「|表格行」「第一阶段 …」「对象：说明」写法；${compactMotifList()}；语言：${describeLanguage(language, topic).promptLine}`;
 }
 
 function parseRevisedPage(text, basePage, pageNum) {
