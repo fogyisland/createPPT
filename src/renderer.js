@@ -105,7 +105,11 @@ const VISUAL_STYLE_OPTIONS = [
   { id: 'frosted', label: '极光磨砂玻璃' },
   { id: 'editorial', label: '纸感立体海报' },
   { id: 'clay', label: '柔和 3D 黏土' },
-  { id: 'neon', label: '暗夜霓虹线框' }
+  { id: 'neon', label: '暗夜霓虹线框' },
+  { id: 'blueprint', label: '3D 精密蓝图' },
+  { id: 'duotone', label: '双色撞色波普' },
+  { id: 'metallic', label: '液态金属光泽' },
+  { id: 'minimal3d', label: '极简留白立体' }
 ];
 
 function currentVisualStyle() {

@@ -85,10 +85,17 @@ const VISUAL_STYLES = [
   { id: 'frosted', label: '极光磨砂玻璃' },
   { id: 'editorial', label: '纸感立体海报' },
   { id: 'clay', label: '柔和 3D 黏土' },
-  { id: 'neon', label: '暗夜霓虹线框' }
+  { id: 'neon', label: '暗夜霓虹线框' },
+  { id: 'blueprint', label: '3D 精密蓝图' },
+  { id: 'duotone', label: '双色撞色波普' },
+  { id: 'metallic', label: '液态金属光泽' },
+  { id: 'minimal3d', label: '极简留白立体' }
 ];
 
-const CONCRETE_STYLES = ['studio3d', 'frosted', 'editorial', 'clay', 'neon'];
+const CONCRETE_STYLES = [
+  'studio3d', 'frosted', 'editorial', 'clay', 'neon',
+  'blueprint', 'duotone', 'metallic', 'minimal3d'
+];
 
 function normalizeVisualStyle(value) {
   const key = String(value || '').trim().toLowerCase();
@@ -241,6 +248,48 @@ function buildPalette(theme, styleId = 'studio3d') {
       deepC: mixColors(theme.primary, '05070E', 0.22)
     };
   }
+  if (styleId === 'blueprint') {
+    const bp = mixColors(theme.secondary, '0B2545', 0.52);
+    return {
+      ...base,
+      deepA: bp,
+      deepB: mixColors(theme.primary, '071930', 0.45),
+      deepC: mixColors(theme.secondary, '051124', 0.6)
+    };
+  }
+  if (styleId === 'duotone') {
+    return {
+      ...base,
+      deepA: theme.secondary,
+      deepB: theme.primary,
+      deepC: mixColors(theme.primary, DEEPEST, 0.35),
+      lit: mixColors(theme.accent, 'FFFFFF', 0.62),
+      hotLit: WHITE
+    };
+  }
+  if (styleId === 'metallic') {
+    return {
+      ...base,
+      deepA: '111827',
+      deepB: mixColors(theme.primary, '1F2937', 0.28),
+      deepC: '090D16',
+      lit: mixColors(theme.primary, 'FFFFFF', 0.65),
+      soft: mixColors(theme.accent, 'FFFFFF', 0.72),
+      shade: mixColors(theme.secondary, '030712', 0.78)
+    };
+  }
+  if (styleId === 'minimal3d') {
+    return {
+      ...base,
+      deepA: 'F8FAFC',
+      deepB: 'FFFFFF',
+      deepC: mixColors(theme.primary, 'F1F5F9', 0.08),
+      lit: mixColors(theme.primary, 'FFFFFF', 0.32),
+      shade: mixColors(theme.secondary, '1E293B', 0.78),
+      frameInk: theme.ink || '1E293B',
+      isLightBg: true
+    };
+  }
   return base;
 }
 
@@ -347,13 +396,22 @@ function backgroundLayer(p, rnd, styleId = 'studio3d') {
   const haloR = between(rnd, 380, 500);
   const blurX = between(rnd, 180, 820);
   const blurY = between(rnd, 740, 1020);
-  if (styleId === 'editorial' || styleId === 'clay') {
+  if (styleId === 'editorial' || styleId === 'clay' || styleId === 'minimal3d') {
     const gridStroke = hex(p.primary);
     return `<rect width="${CANVAS_W}" height="${CANVAS_H}" fill="url(#bg)"/>
-      <circle cx="${r2(haloX)}" cy="${r2(haloY)}" r="${r2(haloR)}" fill="url(#halo)" opacity="0.28"/>
-      <circle cx="${r2(blurX)}" cy="${r2(blurY)}" r="${r2(between(rnd, 240, 340))}" fill="${hex(p.glow)}" opacity="0.16" filter="url(#blur)"/>
+      <circle cx="${r2(haloX)}" cy="${r2(haloY)}" r="${r2(haloR)}" fill="url(#halo)" opacity="${styleId === 'minimal3d' ? 0.14 : 0.28}"/>
+      <circle cx="${r2(blurX)}" cy="${r2(blurY)}" r="${r2(between(rnd, 240, 340))}" fill="${hex(p.glow)}" opacity="${styleId === 'minimal3d' ? 0.08 : 0.16}" filter="url(#blur)"/>
       ${styleId === 'editorial' ? `<g stroke="${gridStroke}" stroke-opacity="0.07" stroke-width="1.5"><line x1="120" y1="0" x2="120" y2="1200"/><line x1="880" y1="0" x2="880" y2="1200"/><line x1="0" y1="220" x2="1000" y2="220"/><line x1="0" y1="980" x2="1000" y2="980"/></g>` : ''}
-      <ellipse cx="500" cy="990" rx="340" ry="56" fill="url(#floorShadow)" opacity="0.24"/>`;
+      <ellipse cx="500" cy="990" rx="340" ry="56" fill="url(#floorShadow)" opacity="${styleId === 'minimal3d' ? 0.18 : 0.24}"/>`;
+  }
+  if (styleId === 'blueprint') {
+    return `<rect width="${CANVAS_W}" height="${CANVAS_H}" fill="url(#bg)"/>
+      <g stroke="${WHITE}" stroke-opacity="0.08" stroke-width="1">
+        ${Array.from({ length: 11 }, (_, idx) => `<line x1="${idx * 100}" y1="0" x2="${idx * 100}" y2="1200"/>`).join('')}
+        ${Array.from({ length: 13 }, (_, idx) => `<line x1="0" y1="${idx * 100}" x2="1000" y2="${idx * 100}"/>`).join('')}
+      </g>
+      <circle cx="500" cy="590" r="390" fill="none" stroke="${WHITE}" stroke-opacity="0.16" stroke-width="1.5" stroke-dasharray="8 8"/>
+      <ellipse cx="500" cy="990" rx="340" ry="56" fill="url(#floorShadow)" opacity="0.5"/>`;
   }
   if (styleId === 'frosted') {
     return `<rect width="${CANVAS_W}" height="${CANVAS_H}" fill="url(#bg)"/>
