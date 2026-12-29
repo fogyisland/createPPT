@@ -2,7 +2,7 @@
 // These complement the designer's visual pass: they catch copy problems that
 // no layout can repair (placeholder text, overlong titles, missing key message,
 // truncated bullets, hollow pages with nothing but a title).
-const { normalizeItems, isSectionTitle } = require('./slide-content');
+const { normalizeItems, isSectionTitle, isClosingTitle } = require('./slide-content');
 const { selectContentLayout } = require('./slide-layouts');
 
 const PLACEHOLDER_RE = /(TODO|TBD|lorem ipsum|待补充|待完善|此处填写|请输入|示例文本|xxx)/i;
@@ -86,6 +86,9 @@ function auditOutline(outline) {
   outline.forEach((page, index) => {
     if (!page || typeof page !== 'object') {
       warnings.push(`第 ${index + 1} 页数据格式异常`);
+      return;
+    }
+    if (index === outline.length - 1 && outline.length > 1 && isClosingTitle(page.title)) {
       return;
     }
     auditPage(page, index, warnings);

@@ -4,7 +4,7 @@ const PptxGenJS = require('pptxgenjs');
 const { resolveTheme } = require('./themes');
 const { renderCover, renderToc, renderContentSlide, renderClosing } = require('./slide-layouts');
 const { getImageDimensions, getDataUriDimensions } = require('./image-meta');
-const { buildTocEntries, buildFallbackNotes } = require('./slide-content');
+const { buildTocEntries, buildFallbackNotes, isClosingTitle } = require('./slide-content');
 const { getDeckLabels } = require('./deck-labels');
 const { auditOutline } = require('./slide-qa');
 
@@ -133,8 +133,11 @@ async function buildPPT({
   pptx.author = 'Booming AI PPT 生成器';
   pptx.subject = topic || deckTitle;
 
-  // Cover + one closing slide sit outside the outline, so numbering counts them.
-  const slideTotal = total + 1;
+  // Use an explicit closing/Thanks page at the end of the outline when present;
+  // otherwise append a default closing slide outside the outline.
+  const hasExplicitClosing = total > 1 && outline[total - 1] && isClosingTitle(outline[total - 1].title);
+  const contentEnd = hasExplicitClosing ? total - 1 : total;
+  const slideTotal = hasExplicitClosing ? total : total + 1;
   const coverImage = await loadCoverImage(images, warnings);
   const coverSubtitle = firstItem(outline[0].content) || outline[0].summary || topic || '';
   const coverSlide = renderCover(pptx, theme, {
@@ -158,12 +161,12 @@ async function buildPPT({
   }
 
   const startIndex = hasToc ? 2 : 1;
-  const contentTotal = Math.max(total - startIndex, 0);
+  const contentTotal = Math.max(contentEnd - startIndex, 0);
   const loadedImages = await loadImagesByPage(outline, images, startIndex, warnings);
 
-  for (let i = startIndex; i < total; i++) {
+  for (let i = startIndex; i < contentEnd; i++) {
     const done = i - startIndex + 1;
-    sendProgress(15 + Math.round((done / Math.max(contentTotal, 1)) * 72), `正在设计第 ${i + 1} / ${total} 页...`);
+    sendProgress(15 + Math.round((done / Math.max(contentTotal, 1)) * 72), `正在设计第 ${i + 1} / ${contentEnd} 页...`);
     const image = loadedImages.get(i) || null;
     const slide = renderContentSlide(pptx, theme, outline[i], {
       pageNum: i + 1,
@@ -179,14 +182,15 @@ async function buildPPT({
   }
 
   sendProgress(90, '添加结尾页...');
+  const closingPage = hasExplicitClosing ? outline[total - 1] : null;
   const closingSlide = renderClosing(pptx, theme, {
-    title: labels.closingTitle,
-    subtitle: labels.closingSubtitle,
+    title: (closingPage && closingPage.title) || labels.closingTitle,
+    subtitle: (closingPage && (closingPage.summary || firstItem(closingPage.content))) || labels.closingSubtitle,
     pageNum: slideTotal,
     total: slideTotal,
     footerText: topic || deckTitle
   });
-  attachNotes(closingSlide, {}, 'closing', labels);
+  attachNotes(closingSlide, closingPage || {}, 'closing', labels);
 
   sendProgress(95, '正在保存文件...');
   const filePath = await saveDialog(`${deckTitle}.pptx`);

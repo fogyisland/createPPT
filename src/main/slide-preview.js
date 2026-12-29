@@ -18,7 +18,8 @@ const {
   parseBento,
   parseFunnel,
   sectionNumberFromTitle,
-  isSectionTitle
+  isSectionTitle,
+  isClosingTitle
 } = require('./slide-content');
 const { selectContentLayout, supportsImageLayout } = require('./slide-layouts');
 const { pickCoverVariant } = require('./slide-kit');
@@ -97,7 +98,10 @@ function buildPreviewModel({
     (Array.isArray(imageIndexes) ? imageIndexes : []).map((value) => Number(value)).filter(Number.isFinite)
   );
   const safeTitle = deckTitle || labels.defaultDeckTitle;
-  const slideTotal = outline.length + 1;
+  const lastPage = outline[outline.length - 1];
+  const hasExplicitClosing = outline.length > 1 && lastPage && isClosingTitle(lastPage.title);
+  const contentEnd = hasExplicitClosing ? outline.length - 1 : outline.length;
+  const slideTotal = hasExplicitClosing ? outline.length : outline.length + 1;
   const firstPage = outline[0] && typeof outline[0] === 'object' ? outline[0] : {};
   const topicText = String(topic || '').trim();
   const coverHasImage = imageSet.has(0);
@@ -120,7 +124,7 @@ function buildPreviewModel({
 
   const startIndex = hasToc ? 2 : 1;
   let sectionOrdinal = 0;
-  for (let i = startIndex; i < outline.length; i++) {
+  for (let i = startIndex; i < contentEnd; i++) {
     const rawPage = outline[i] && typeof outline[i] === 'object' ? outline[i] : {};
     const items = normalizeItems(rawPage.content);
     const isSection = items.length <= 1 && isSectionTitle(rawPage.title);
@@ -130,9 +134,11 @@ function buildPreviewModel({
 
   slides.push({
     kind: 'closing',
+    ...(hasExplicitClosing ? { outlineIndex: outline.length - 1 } : {}),
     pageNum: slideTotal,
-    title: labels.closingTitle,
-    subtitle: labels.closingSubtitle
+    title: (hasExplicitClosing && lastPage.title) || labels.closingTitle,
+    subtitle: (hasExplicitClosing && (String(lastPage.summary || '').trim() || firstItemText(lastPage.content))) || labels.closingSubtitle,
+    imageSupported: false
   });
 
   slides.forEach((slide) => {

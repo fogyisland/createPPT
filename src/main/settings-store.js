@@ -16,6 +16,7 @@ const defaultSettings = {
   imageModel: '',
   imageConfigMode: 'shared',
   imageProvider: 'local',
+  localVisualStyle: 'auto',
   customThemePrimary: '',
   customThemePalette: {},
   contentDirection: 'auto',

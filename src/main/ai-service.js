@@ -65,7 +65,7 @@ ${CORE_THEORY_SKILL}
 {"title":"主标题(12-24字)","outline":[{"page":1,"title":"封面","summary":"副标题","content":[],"notes":"开场白","visual":"horizon"},{"page":2,"title":"目录","summary":"","content":[],"notes":"导读","visual":"compass"},{"page":3,"title":"第一部分 章节名","summary":"核心议题","content":["子议题1","子议题2"],"notes":"转场","visual":"layers"},{"page":4,"title":"结论式页标题","summary":"一句话判断(18-42字)","content":["要点1(14-36字)","要点2","要点3"],"notes":"口语备注","visual":"growth"}]}
 
 硬性约束：
-1. outline 恰好 ${pages} 页，page 从 1 连续编号；末页为总结与行动，相邻页面的形态必须错开。
+1. outline 恰好 ${pages} 页，page 从 1 连续编号；末页为 Thanks 结束页（前 1 页为总结与行动），相邻页面的形态必须错开。
 2. ${COMPACT_COPY_RULES}
 3. ${COMPACT_LAYOUT_SKILL}
 4. ${compactMotifList()}。

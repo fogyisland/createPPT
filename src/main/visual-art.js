@@ -79,6 +79,30 @@ const MOTIFS = [
 
 const MOTIF_IDS = MOTIFS.map((motif) => motif.id);
 
+const VISUAL_STYLES = [
+  { id: 'auto', label: '智能混搭（每页自动变化）' },
+  { id: 'studio3d', label: '3D 深邃空间' },
+  { id: 'frosted', label: '极光磨砂玻璃' },
+  { id: 'editorial', label: '纸感立体海报' },
+  { id: 'clay', label: '柔和 3D 黏土' },
+  { id: 'neon', label: '暗夜霓虹线框' }
+];
+
+const CONCRETE_STYLES = ['studio3d', 'frosted', 'editorial', 'clay', 'neon'];
+
+function normalizeVisualStyle(value) {
+  const key = String(value || '').trim().toLowerCase();
+  if (key === 'auto') return 'auto';
+  return CONCRETE_STYLES.includes(key) ? key : '';
+}
+
+function resolveVisualStyle(style, index = 0, seed = '') {
+  const normalized = normalizeVisualStyle(style);
+  if (normalized && normalized !== 'auto') return normalized;
+  const pick = (Math.abs(Number(index) || 0) + hashString(String(seed || 'slide'))) % CONCRETE_STYLES.length;
+  return CONCRETE_STYLES[pick];
+}
+
 function hashString(value) {
   let hash = 2166136261;
   for (let i = 0; i < value.length; i += 1) {
@@ -155,10 +179,10 @@ function hex(color) {
   return `#${String(color).replace(/^#/, '').toUpperCase()}`;
 }
 
-function buildPalette(theme) {
+function buildPalette(theme, styleId = 'studio3d') {
   const deepBase = mixColors(theme.primary, DEEPEST, 0.42);
   const hot = ensureContrast(theme.accent, deepBase, 4.5, 'FFFFFF');
-  return {
+  const base = {
     deepA: mixColors(theme.secondary, DEEPEST, 0.45),
     deepB: deepBase,
     deepC: mixColors(theme.accent, DEEPEST, 0.54),
@@ -170,8 +194,54 @@ function buildPalette(theme) {
     lit: mixColors(theme.primary, 'FFFFFF', 0.42),
     shade: mixColors(theme.secondary, DEEPEST, 0.68),
     hotLit: mixColors(hot, 'FFFFFF', 0.35),
-    hotShade: mixColors(hot, DEEPEST, 0.55)
+    hotShade: mixColors(hot, DEEPEST, 0.55),
+    frameInk: WHITE,
+    isLightBg: false
   };
+  if (styleId === 'frosted') {
+    return {
+      ...base,
+      deepA: mixColors(theme.primary, '1E293B', 0.62),
+      deepB: mixColors(theme.accent, '1E293B', 0.52),
+      deepC: mixColors(theme.secondary, '0F172A', 0.58)
+    };
+  }
+  if (styleId === 'editorial') {
+    const paper = mixColors(theme.bg || 'FFFFFF', 'FAF7F2', 0.45);
+    return {
+      ...base,
+      deepA: paper,
+      deepB: mixColors(paper, theme.primary, 0.92),
+      deepC: mixColors(paper, theme.accent, 0.9),
+      lit: mixColors(theme.primary, 'FFFFFF', 0.25),
+      shade: mixColors(theme.secondary, '1E293B', 0.72),
+      frameInk: theme.ink || '1A2230',
+      isLightBg: true
+    };
+  }
+  if (styleId === 'clay') {
+    return {
+      ...base,
+      deepA: mixColors(theme.primary, 'F4F6FA', 0.22),
+      deepB: mixColors(theme.accent, 'FFF7F0', 0.26),
+      deepC: mixColors(theme.secondary, 'EEF2F6', 0.24),
+      lit: mixColors(theme.primary, 'FFFFFF', 0.52),
+      shade: mixColors(theme.primary, '334155', 0.65),
+      hotLit: mixColors(hot, 'FFFFFF', 0.45),
+      hotShade: mixColors(hot, '475569', 0.62),
+      frameInk: theme.ink || '1A2230',
+      isLightBg: true
+    };
+  }
+  if (styleId === 'neon') {
+    return {
+      ...base,
+      deepA: '070B14',
+      deepB: '04060C',
+      deepC: mixColors(theme.primary, '05070E', 0.22)
+    };
+  }
+  return base;
 }
 
 // Isometric projection helper: maps 3D (x, y, z) where z is up to 2D canvas.
@@ -271,29 +341,51 @@ function svgDefs(p) {
   </defs>`;
 }
 
-function backgroundLayer(p, rnd) {
+function backgroundLayer(p, rnd, styleId = 'studio3d') {
   const haloX = between(rnd, 280, 720);
   const haloY = between(rnd, 260, 520);
   const haloR = between(rnd, 380, 500);
   const blurX = between(rnd, 180, 820);
   const blurY = between(rnd, 740, 1020);
+  if (styleId === 'editorial' || styleId === 'clay') {
+    const gridStroke = hex(p.primary);
+    return `<rect width="${CANVAS_W}" height="${CANVAS_H}" fill="url(#bg)"/>
+      <circle cx="${r2(haloX)}" cy="${r2(haloY)}" r="${r2(haloR)}" fill="url(#halo)" opacity="0.28"/>
+      <circle cx="${r2(blurX)}" cy="${r2(blurY)}" r="${r2(between(rnd, 240, 340))}" fill="${hex(p.glow)}" opacity="0.16" filter="url(#blur)"/>
+      ${styleId === 'editorial' ? `<g stroke="${gridStroke}" stroke-opacity="0.07" stroke-width="1.5"><line x1="120" y1="0" x2="120" y2="1200"/><line x1="880" y1="0" x2="880" y2="1200"/><line x1="0" y1="220" x2="1000" y2="220"/><line x1="0" y1="980" x2="1000" y2="980"/></g>` : ''}
+      <ellipse cx="500" cy="990" rx="340" ry="56" fill="url(#floorShadow)" opacity="0.24"/>`;
+  }
+  if (styleId === 'frosted') {
+    return `<rect width="${CANVAS_W}" height="${CANVAS_H}" fill="url(#bg)"/>
+      <circle cx="${r2(haloX)}" cy="${r2(haloY)}" r="${r2(haloR * 1.15)}" fill="${hex(p.glow)}" opacity="0.34" filter="url(#blur)"/>
+      <circle cx="${r2(blurX)}" cy="${r2(blurY)}" r="${r2(between(rnd, 280, 380))}" fill="${hex(p.soft)}" opacity="0.26" filter="url(#blur)"/>
+      <rect x="64" y="64" width="872" height="1072" rx="44" fill="url(#glass)" stroke="${WHITE}" stroke-opacity="0.28" stroke-width="2"/>
+      <ellipse cx="500" cy="990" rx="340" ry="60" fill="url(#floorShadow)" opacity="0.52"/>`;
+  }
+  const gridOpacity = styleId === 'neon' ? 0.22 : 1;
   return `<rect width="${CANVAS_W}" height="${CANVAS_H}" fill="url(#bg)"/>
-    <rect width="${CANVAS_W}" height="${CANVAS_H}" fill="url(#dotGrid)"/>
-    <circle cx="${r2(haloX)}" cy="${r2(haloY)}" r="${r2(haloR)}" fill="url(#halo)" opacity="0.82"/>
+    <rect width="${CANVAS_W}" height="${CANVAS_H}" fill="url(#dotGrid)" opacity="${gridOpacity}"/>
+    ${styleId === 'neon' ? `<g stroke="${hex(p.glow)}" stroke-opacity="0.14" stroke-width="1"><line x1="0" y1="960" x2="1000" y2="960"/><line x1="500" y1="780" x2="100" y2="1200"/><line x1="500" y1="780" x2="900" y2="1200"/><line x1="500" y1="780" x2="320" y2="1200"/><line x1="500" y1="780" x2="680" y2="1200"/></g>` : ''}
+    <circle cx="${r2(haloX)}" cy="${r2(haloY)}" r="${r2(haloR)}" fill="url(#halo)" opacity="${styleId === 'neon' ? 0.92 : 0.82}"/>
     <circle cx="${r2(blurX)}" cy="${r2(blurY)}" r="${r2(between(rnd, 240, 340))}" fill="${hex(p.glow)}" opacity="0.18" filter="url(#blur)"/>
     <ellipse cx="500" cy="990" rx="350" ry="64" fill="url(#floorShadow)" opacity="0.72"/>
     <rect y="820" width="${CANVAS_W}" height="380" fill="url(#fade)"/>`;
 }
 
-function frameLayer(p) {
-  return `<g fill="none" stroke="${WHITE}" stroke-opacity="0.24" stroke-width="2" stroke-linecap="round">
+function frameLayer(p, styleId = 'studio3d') {
+  if (styleId === 'frosted' || styleId === 'clay') {
+    return `<circle cx="96" cy="1104" r="5" fill="${hex(p.hot)}" opacity="0.8"/>`;
+  }
+  const stroke = hex(p.frameInk || WHITE);
+  const opacity = styleId === 'editorial' ? 0.28 : 0.24;
+  return `<g fill="none" stroke="${stroke}" stroke-opacity="${opacity}" stroke-width="2" stroke-linecap="round">
       <path d="M56 88 V56 H88"/>
       <path d="M912 56 H944 V88"/>
       <path d="M56 1112 V1144 H88"/>
       <path d="M912 1144 H944 V1112"/>
     </g>
     <circle cx="90" cy="1110" r="4.5" fill="${hex(p.hot)}" opacity="0.85"/>
-    <line x1="108" y1="1110" x2="180" y2="1110" stroke="${WHITE}" stroke-opacity="0.24" stroke-width="2" stroke-linecap="round"/>`;
+    <line x1="108" y1="1110" x2="180" y2="1110" stroke="${stroke}" stroke-opacity="${opacity}" stroke-width="2" stroke-linecap="round"/>`;
 }
 
 function accentDots(p, rnd) {
@@ -642,29 +734,33 @@ const DRAWERS = {
   horizon: drawHorizon
 };
 
-function buildVisualSvg({ theme, motif, seed }) {
+function buildVisualSvg({ theme, motif, seed, style, index = 0 }) {
   const motifId = normalizeMotif(motif) || 'spark';
+  const styleId = resolveVisualStyle(style, index, seed || motifId);
   const rnd = seededRandom(seed);
-  const palette = buildPalette(theme);
+  const palette = buildPalette(theme, styleId);
   const drawer = DRAWERS[motifId];
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${CANVAS_W} ${CANVAS_H}" preserveAspectRatio="xMidYMid slice" width="100%" height="100%" role="img" aria-label="${motifLabel(motifId)}">
     ${svgDefs(palette)}
-    ${backgroundLayer(palette, rnd)}
+    ${backgroundLayer(palette, rnd, styleId)}
     <g>${drawer(palette, rnd)}</g>
-    ${frameLayer(palette)}
+    ${frameLayer(palette, styleId)}
     ${accentDots(palette, rnd)}
   </svg>`;
 }
 
-function buildVisualHtml({ theme, page, index = 0, motif, seed }) {
+function buildVisualHtml({ theme, page, index = 0, motif, seed, style }) {
   const chosen = normalizeMotif(motif) || selectMotif(page, index);
   const svgSeed = seed || `${(page && page.title) || ''}|${index}|${chosen}`;
-  const svg = buildVisualSvg({ theme, motif: chosen, seed: svgSeed });
+  const chosenStyle = resolveVisualStyle(style, index, svgSeed);
+  const palette = buildPalette(theme, chosenStyle);
+  const svg = buildVisualSvg({ theme, motif: chosen, seed: svgSeed, style: chosenStyle, index });
   return {
     motif: chosen,
+    style: chosenStyle,
     html: `<!DOCTYPE html>
 <html lang="zh-CN"><head><meta charset="utf-8"><style>
-html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:${hex(mixColors(theme.secondary, DEEPEST, 0.45))};}
+html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:${hex(palette.deepA)};}
 svg{display:block;width:100vw;height:100vh;}
 </style></head><body>${svg}</body></html>`
   };
@@ -676,7 +772,11 @@ module.exports = {
   CANVAS_ASPECT,
   MOTIFS,
   MOTIF_IDS,
+  VISUAL_STYLES,
+  CONCRETE_STYLES,
   normalizeMotif,
+  normalizeVisualStyle,
+  resolveVisualStyle,
   selectMotif,
   motifLabel,
   describeMotifGuides,

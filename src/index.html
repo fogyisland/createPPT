@@ -327,8 +327,19 @@
                 </div>
 
                 <div id="imageLocalInfo" class="local-image-info">
-                  <strong>完全离线渲染</strong>
-                  <span>依据页面语义与当前配色（含品牌主色）绘制编辑级矢量插画，单页约 1 秒出图，不产生任何 API 费用。</span>
+                  <strong>完全离线渲染（3D 视觉引擎）</strong>
+                  <span>依据页面语义与当前配色绘制 3D 立体插画，不产生任何 API 费用。</span>
+                  <div class="field-group" style="margin-top: 10px; margin-bottom: 0;">
+                    <label class="form-label" for="localVisualStyle">本地配图风格</label>
+                    <select id="localVisualStyle" class="form-select">
+                      <option value="auto">智能混搭（每页自动变化，避免雷同）</option>
+                      <option value="studio3d">3D 深邃空间</option>
+                      <option value="frosted">极光磨砂玻璃</option>
+                      <option value="editorial">纸感立体海报</option>
+                      <option value="clay">柔和 3D 黏土</option>
+                      <option value="neon">暗夜霓虹线框</option>
+                    </select>
+                  </div>
                 </div>
 
                 <div id="imageCloudConfig" class="d-none">

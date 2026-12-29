@@ -56,6 +56,7 @@ const imageModelHint = document.getElementById('imageModelHint');
 const imageProviderToggle = document.getElementById('imageProviderToggle');
 const imageProviderHint = document.getElementById('imageProviderHint');
 const imageLocalInfo = document.getElementById('imageLocalInfo');
+const localVisualStyleSelect = document.getElementById('localVisualStyle');
 const imageCloudConfig = document.getElementById('imageCloudConfig');
 const imageModeToggle = document.getElementById('imageModeToggle');
 const imageModeHint = document.getElementById('imageModeHint');
@@ -244,6 +245,9 @@ async function loadSettings() {
     savedTemplateId = typeof settings.templateId === 'string' ? settings.templateId : '';
     applyImageConfigMode(settings.imageConfigMode === 'independent' ? 'independent' : 'shared');
     applyImageProvider(settings.imageProvider === 'cloud' ? 'cloud' : 'local');
+    if (localVisualStyleSelect) {
+      localVisualStyleSelect.value = settings.localVisualStyle || 'auto';
+    }
   } catch (err) {
     console.error('Failed to load settings:', err);
   }
@@ -326,6 +330,7 @@ saveSettingsBtn?.addEventListener('click', async () => {
     templateId: templateSelect?.value || '',
     imageConfigMode: currentImageConfigMode,
     imageProvider: currentImageProvider,
+    localVisualStyle: localVisualStyleSelect?.value || 'auto',
     imageApiEndpoint: imageApiEndpointInput?.value || '',
     imageApiKey: imageApiKeyInput?.value || '',
     imageModel: imageModelInput?.value || ''
@@ -912,6 +917,7 @@ async function generateLocalImageForPage(pageData, index, progress, previousMoti
       page: pageData,
       index,
       previousMotif,
+      style: localVisualStyleSelect?.value || 'auto',
       themeId: currentThemeId || styleSelect.value,
       customPrimary: themes.custom?.primary || customThemePrimary
     });
@@ -1202,6 +1208,7 @@ async function redrawLocalImagesForTheme(indexes) {
         page: pageData,
         index,
         motif: meta.motif || '',
+        style: localVisualStyleSelect?.value || 'auto',
         themeId: currentThemeId || styleSelect.value,
         customPrimary: themes.custom?.primary || customThemePrimary
       });
@@ -1916,18 +1923,32 @@ const manualBtn = document.getElementById('manualBtn');
 function createManualContent(topic, pages) {
   return {
     title: topic,
-    outline: Array.from({ length: pages }, (_, i) => ({
-      page: i + 1,
-      title: i === 0 ? '封面' : i === 1 ? '目录' : `第 ${i - 1} 部分`,
-      summary: i === 0 ? topic : i === 1 ? '' : '',
-      content: i === 0
-        ? []
-        : i === 1
-          ? []
-          : ['要点 1', '要点 2', '要点 3'],
-      notes: '',
-      visual: ''
-    }))
+    outline: Array.from({ length: pages }, (_, i) => {
+      if (i === 0) {
+        return { page: 1, title: '封面', summary: topic, content: [], notes: '', visual: 'horizon' };
+      }
+      if (i === 1) {
+        return { page: 2, title: '目录', summary: '', content: [], notes: '', visual: 'compass' };
+      }
+      if (pages >= 3 && i === pages - 1) {
+        return {
+          page: i + 1,
+          title: 'Thanks',
+          summary: '感谢聆听，欢迎交流与提问',
+          content: [],
+          notes: '感谢各位聆听，欢迎交流与提问。',
+          visual: 'horizon'
+        };
+      }
+      return {
+        page: i + 1,
+        title: `第 ${i - 1} 部分`,
+        summary: '',
+        content: ['要点 1', '要点 2', '要点 3'],
+        notes: '',
+        visual: ''
+      };
+    })
   };
 }
 

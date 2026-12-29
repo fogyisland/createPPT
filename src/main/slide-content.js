@@ -250,6 +250,11 @@ const FALLBACK_NOTES = {
   closing: '结尾页：感谢聆听，欢迎交流与提问。'
 };
 
+function isClosingTitle(title) {
+  const text = String(title || '').trim();
+  return /^(?:thanks|thank\s+you|致谢|结束页|感谢聆听)[!！。.\s]*$/i.test(text);
+}
+
 function buildFallbackNotes(page, kind, labels = null) {
   const title = String((page && page.title) || '').trim();
   const items = normalizeItems(page && page.content);
@@ -266,6 +271,7 @@ module.exports = {
   parseChineseNumber,
   sectionNumberFromTitle,
   isSectionTitle,
+  isClosingTitle,
   stripSectionPrefix,
   stripListPrefix,
   normalizeItems,

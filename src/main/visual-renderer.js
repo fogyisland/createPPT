@@ -84,13 +84,14 @@ async function captureHtml(html, { width = CANVAS_W, height = CANVAS_H } = {}) {
   });
 }
 
-async function renderVisual({ theme, page, index = 0, motif, previousMotif }) {
+async function renderVisual({ theme, page, index = 0, motif, previousMotif, style }) {
   const wanted = normalizeMotif(motif) || selectMotif(page, index, previousMotif);
-  const built = buildVisualHtml({ theme, page, index, motif: wanted });
+  const built = buildVisualHtml({ theme, page, index, motif: wanted, style });
   const jpeg = await captureHtml(built.html);
   return {
     dataUrl: `data:image/jpeg;base64,${jpeg.toString('base64')}`,
-    motif: built.motif
+    motif: built.motif,
+    style: built.style
   };
 }
 

@@ -122,7 +122,7 @@ describe('outline prompt and generation', () => {
     expect(prompt).toContain('漏斗/金字塔页');
     expect(prompt).toContain('相邻页面的形态必须错开');
     const compact = buildOutlinePrompt('城市更新', 5);
-    expect(compact).toContain('正文 2 页');
+    expect(compact).toContain('正文 1 页');
     expect(compact).toContain('正文至少包含 1 个章节页');
     expect(compact).toContain('5 页示例');
     const tiny = buildOutlinePrompt('城市更新', 3);
