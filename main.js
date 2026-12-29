@@ -35,56 +35,83 @@ function closeSplashWindow() {
   splashShownAt = 0;
 }
 
-function createSplashWindow() {
-  if (splashWindow && !splashWindow.isDestroyed()) return splashWindow;
-  const splash = new BrowserWindow({
-    width: SPLASH_SIZE.width,
-    height: SPLASH_SIZE.height,
-    frame: false,
-    transparent: true,
-    resizable: false,
-    minimizable: false,
-    maximizable: false,
-    fullscreenable: false,
-    alwaysOnTop: true,
-    skipTaskbar: true,
-    show: false,
-    hasShadow: false,
-    backgroundColor: '#00000000',
-    webPreferences: {
-      contextIsolation: true,
-      nodeIntegration: false,
-      sandbox: true
-    }
+function showSplashScreen() {
+  if (splashWindow && !splashWindow.isDestroyed()) return Promise.resolve(splashWindow);
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      resolve(splashWindow);
+    };
+    const splash = new BrowserWindow({
+      width: SPLASH_SIZE.width,
+      height: SPLASH_SIZE.height,
+      frame: false,
+      transparent: true,
+      resizable: false,
+      minimizable: false,
+      maximizable: false,
+      fullscreenable: false,
+      alwaysOnTop: true,
+      skipTaskbar: true,
+      show: false,
+      hasShadow: false,
+      backgroundColor: '#00000000',
+      webPreferences: {
+        contextIsolation: true,
+        nodeIntegration: false,
+        sandbox: true
+      }
+    });
+    splashWindow = splash;
+    const fallbackTimer = setTimeout(() => {
+      if (!splash.isDestroyed() && splashShownAt === 0) {
+        splashShownAt = Date.now();
+        splash.show();
+      }
+      finish();
+    }, 500);
+    splash.once('ready-to-show', () => {
+      clearTimeout(fallbackTimer);
+      if (splash.isDestroyed()) {
+        finish();
+        return;
+      }
+      splashShownAt = Date.now();
+      splash.show();
+      finish();
+    });
+    splash.on('closed', () => {
+      clearTimeout(fallbackTimer);
+      if (splashWindow === splash) {
+        splashWindow = null;
+        splashShownAt = 0;
+      }
+      finish();
+    });
+    splash.loadFile(splashUrl()).catch((err) => {
+      clearTimeout(fallbackTimer);
+      logger?.error('加载启动画面失败:', err.message || err);
+      closeSplashWindow();
+      finish();
+    });
   });
-  splashWindow = splash;
-  splash.once('ready-to-show', () => {
-    if (splash.isDestroyed()) return;
-    splashShownAt = Date.now();
-    splash.show();
-  });
-  splash.on('closed', () => {
-    if (splashWindow === splash) {
-      splashWindow = null;
-      splashShownAt = 0;
-    }
-  });
-  splash.loadFile(splashUrl()).catch((err) => {
-    logger?.error('加载启动画面失败:', err.message || err);
-    closeSplashWindow();
-  });
-  return splash;
 }
 
-function revealMainWindow(win) {
-  if (!win || win.isDestroyed()) return;
+function revealMainWindow(win, { maximize = false } = {}) {
+  if (!win || win.isDestroyed() || win.__revealed) return;
+  win.__revealed = true;
   const isSplashVisible = Boolean(splashWindow && splashShownAt > 0 && !splashWindow.isDestroyed());
   const elapsed = splashShownAt > 0 ? Date.now() - splashShownAt : SPLASH_MIN_MS;
   const wait = isSplashVisible ? Math.max(0, SPLASH_MIN_MS - elapsed) : 0;
   setTimeout(() => {
     closeSplashWindow();
     if (!win || win.isDestroyed()) return;
+    // Maximize only after show() so Electron on Windows never reveals the
+    // main window prematurely while splash is still supposed to be on top.
     win.show();
+    if (maximize) win.maximize();
     win.focus();
   }, wait);
 }
@@ -98,11 +125,11 @@ function saveCurrentWindowState() {
   }
 }
 
-function createWindow({ withSplash = false } = {}) {
+async function createWindow({ withSplash = false } = {}) {
   const stored = loadWindowState(windowStatePath, fs);
   const displays = screen.getAllDisplays().map((display) => display.workArea);
   const state = fitWindowState(stored, displays, DEFAULT_WINDOW);
-  if (withSplash) createSplashWindow();
+  if (withSplash) await showSplashScreen();
   const win = new BrowserWindow({
     x: state.x,
     y: state.y,
@@ -122,13 +149,13 @@ function createWindow({ withSplash = false } = {}) {
     }
   });
   mainWindow = win;
-  if (state.isMaximized) win.maximize();
+  const shouldMaximize = Boolean(state.isMaximized);
 
   win.on('close', saveCurrentWindowState);
-  win.once('ready-to-show', () => revealMainWindow(win));
+  win.once('ready-to-show', () => revealMainWindow(win, { maximize: shouldMaximize }));
   win.loadFile(rendererUrl()).catch((err) => {
     logger?.error('加载主界面失败:', err.message || err);
-    revealMainWindow(win);
+    revealMainWindow(win, { maximize: shouldMaximize });
   });
   win.on('closed', () => {
     // The hidden visual-renderer worker is a BrowserWindow too; destroy it so
@@ -178,7 +205,7 @@ async function bootstrap() {
   setupLogging();
   applyCsp();
   registerIpcHandlers(() => mainWindow);
-  createWindow({ withSplash: true });
+  await createWindow({ withSplash: true });
   startAutoUpdater();
 }
 
