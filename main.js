@@ -4,6 +4,7 @@ const path = require('path');
 const { applyCsp } = require('./src/main/csp');
 const { register: registerIpcHandlers } = require('./src/main/ipc-handlers');
 const { disposeVisualRenderer } = require('./src/main/visual-renderer');
+const { disposeExportWindow } = require('./src/main/export-service');
 const { createLogger } = require('./src/main/logger');
 const {
   DEFAULT_WINDOW, loadWindowState, saveWindowState, fitWindowState, captureWindowState
@@ -134,6 +135,7 @@ function createWindow({ withSplash = false } = {}) {
     // closing the main window actually ends the app.
     closeSplashWindow();
     disposeVisualRenderer();
+    disposeExportWindow();
     if (mainWindow === win) mainWindow = null;
   });
 }
@@ -199,6 +201,7 @@ if (!app.requestSingleInstanceLock()) {
   app.on('before-quit', () => {
     closeSplashWindow();
     disposeVisualRenderer();
+    disposeExportWindow();
     updater?.dispose?.();
   });
 

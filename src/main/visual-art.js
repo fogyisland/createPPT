@@ -1,6 +1,8 @@
-// Local editorial illustration engine. Every slide visual is generated as a
-// self-contained SVG/HTML scene from theme tokens — no remote image API, no
-// bundled bitmap assets — and rasterised by an offscreen Chromium window.
+// Local editorial 3D illustration engine. Every slide visual is generated as
+// a self-contained SVG/HTML scene from theme tokens — no remote image API, no
+// bundled bitmap assets — using true 3D isometric/perspective projection,
+// 3-point lighting (lit/mid/shadow facets), specular bevels, depth-sorted
+// orbitals, and volumetric glow, then rasterised by offscreen Chromium.
 const { mixColors, ensureContrast } = require('./themes').colorUtils;
 
 const CANVAS_W = 1000;
@@ -9,7 +11,7 @@ const CANVAS_H = 1200;
 // placement frame (cover panel, split / bleed column, preview pane) uses the
 // same ratio, so `cover` cropping never cuts the artwork.
 const CANVAS_ASPECT = CANVAS_W / CANVAS_H;
-const DEEPEST = '#070B14';
+const DEEPEST = '#070B16';
 const WHITE = '#FFFFFF';
 
 const MOTIFS = [
@@ -150,20 +152,55 @@ function between(rnd, min, max) {
 }
 
 function hex(color) {
-  return `#${String(color).replace(/^#/, '')}`;
+  return `#${String(color).replace(/^#/, '').toUpperCase()}`;
 }
 
 function buildPalette(theme) {
+  const deepBase = mixColors(theme.primary, DEEPEST, 0.42);
   return {
-    deepA: mixColors(theme.secondary, DEEPEST, 0.6),
-    deepB: mixColors(theme.primary, DEEPEST, 0.8),
-    deepC: mixColors(theme.accent, DEEPEST, 0.72),
+    deepA: mixColors(theme.secondary, DEEPEST, 0.45),
+    deepB: deepBase,
+    deepC: mixColors(theme.accent, DEEPEST, 0.54),
     primary: theme.primary,
     mid: theme.secondary,
     glow: theme.accent,
-    hot: ensureContrast(theme.accent, mixColors(theme.primary, DEEPEST, 0.8), 4.2, 'FFFFFF'),
-    soft: mixColors(theme.accent, 'FFFFFF', 0.35)
+    hot: ensureContrast(theme.accent, deepBase, 4.5, 'FFFFFF'),
+    soft: mixColors(theme.accent, 'FFFFFF', 0.48),
+    lit: mixColors(theme.primary, 'FFFFFF', 0.42),
+    shade: mixColors(theme.secondary, DEEPEST, 0.68),
+    hotLit: mixColors(ensureContrast(theme.accent, deepBase, 4.5, 'FFFFFF'), 'FFFFFF', 0.35),
+    hotShade: mixColors(ensureContrast(theme.accent, deepBase, 4.5, 'FFFFFF'), DEEPEST, 0.55)
   };
+}
+
+// Isometric projection helper: maps 3D (x, y, z) where z is up to 2D canvas.
+function isoProject(ox, oy, x, y, z = 0) {
+  return {
+    x: r2(ox + (x - y) * 0.866),
+    y: r2(oy + (x + y) * 0.5 - z)
+  };
+}
+
+// Renders a true 3D isometric prism with 3-point lighting (top lit, left mid,
+// right shaded) and specular edge highlights.
+function isoBox(ox, oy, x, y, z, dx, dy, dz, colors) {
+  const p001 = isoProject(ox, oy, x, y, z + dz);
+  const p101 = isoProject(ox, oy, x + dx, y, z + dz);
+  const p111 = isoProject(ox, oy, x + dx, y + dy, z + dz);
+  const p011 = isoProject(ox, oy, x, y + dy, z + dz);
+  const p100 = isoProject(ox, oy, x + dx, y, z);
+  const p110 = isoProject(ox, oy, x + dx, y + dy, z);
+  const p010 = isoProject(ox, oy, x, y + dy, z);
+  const top = `${p001.x},${p001.y} ${p101.x},${p101.y} ${p111.x},${p111.y} ${p011.x},${p011.y}`;
+  const left = `${p011.x},${p011.y} ${p111.x},${p111.y} ${p110.x},${p110.y} ${p010.x},${p010.y}`;
+  const right = `${p111.x},${p111.y} ${p101.x},${p101.y} ${p100.x},${p100.y} ${p110.x},${p110.y}`;
+  return `<g>
+    <polygon points="${left}" fill="${colors.left}" opacity="${colors.opacity ?? 0.94}"/>
+    <polygon points="${right}" fill="${colors.right}" opacity="${colors.opacity ?? 0.94}"/>
+    <polygon points="${top}" fill="${colors.top}" opacity="${colors.opacity ?? 0.98}"/>
+    <polyline points="${p011.x},${p011.y} ${p111.x},${p111.y} ${p101.x},${p101.y}" fill="none" stroke="${WHITE}" stroke-opacity="0.55" stroke-width="2" stroke-linejoin="round"/>
+    <line x1="${p111.x}" y1="${p111.y}" x2="${p110.x}" y2="${p110.y}" stroke="${WHITE}" stroke-opacity="0.28" stroke-width="1.6"/>
+  </g>`;
 }
 
 function svgDefs(p) {
@@ -174,312 +211,420 @@ function svgDefs(p) {
       <stop offset="1" stop-color="${hex(p.deepC)}"/>
     </linearGradient>
     <radialGradient id="halo" cx="0.5" cy="0.5" r="0.5">
-      <stop offset="0" stop-color="${hex(p.glow)}" stop-opacity="0.8"/>
-      <stop offset="0.55" stop-color="${hex(p.primary)}" stop-opacity="0.32"/>
+      <stop offset="0" stop-color="${hex(p.glow)}" stop-opacity="0.76"/>
+      <stop offset="0.48" stop-color="${hex(p.primary)}" stop-opacity="0.32"/>
       <stop offset="1" stop-color="${hex(p.deepB)}" stop-opacity="0"/>
     </radialGradient>
+    <radialGradient id="orb" cx="0.32" cy="0.28" r="0.72">
+      <stop offset="0" stop-color="${WHITE}" stop-opacity="0.98"/>
+      <stop offset="0.24" stop-color="${hex(p.soft)}"/>
+      <stop offset="0.68" stop-color="${hex(p.primary)}"/>
+      <stop offset="1" stop-color="${hex(p.shade)}"/>
+    </radialGradient>
+    <radialGradient id="hotOrb" cx="0.32" cy="0.28" r="0.72">
+      <stop offset="0" stop-color="${WHITE}" stop-opacity="0.96"/>
+      <stop offset="0.3" stop-color="${hex(p.hotLit)}"/>
+      <stop offset="0.74" stop-color="${hex(p.hot)}"/>
+      <stop offset="1" stop-color="${hex(p.hotShade)}"/>
+    </radialGradient>
     <linearGradient id="main" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="${hex(p.soft)}"/>
-      <stop offset="1" stop-color="${hex(p.primary)}"/>
+      <stop offset="0" stop-color="${hex(p.lit)}"/>
+      <stop offset="0.5" stop-color="${hex(p.primary)}"/>
+      <stop offset="1" stop-color="${hex(p.shade)}"/>
     </linearGradient>
-    <linearGradient id="bar" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="${hex(p.soft)}"/>
-      <stop offset="1" stop-color="${hex(p.primary)}"/>
+    <linearGradient id="glass" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="${WHITE}" stop-opacity="0.28"/>
+      <stop offset="0.5" stop-color="${WHITE}" stop-opacity="0.1"/>
+      <stop offset="1" stop-color="${WHITE}" stop-opacity="0.03"/>
+    </linearGradient>
+    <linearGradient id="metal" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="${WHITE}" stop-opacity="0.55"/>
+      <stop offset="0.45" stop-color="${hex(p.soft)}" stop-opacity="0.32"/>
+      <stop offset="1" stop-color="${hex(p.shade)}" stop-opacity="0.78"/>
+    </linearGradient>
+    <linearGradient id="areaFade" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="${hex(p.hot)}" stop-opacity="0.36"/>
+      <stop offset="1" stop-color="${hex(p.hot)}" stop-opacity="0"/>
     </linearGradient>
     <linearGradient id="fade" x1="0" y1="0" x2="0" y2="1">
       <stop offset="0" stop-color="${DEEPEST}" stop-opacity="0"/>
-      <stop offset="1" stop-color="${DEEPEST}" stop-opacity="0.58"/>
+      <stop offset="1" stop-color="${DEEPEST}" stop-opacity="0.5"/>
     </linearGradient>
-    <pattern id="grid" width="56" height="56" patternUnits="userSpaceOnUse">
-      <path d="M56 0H0V56" fill="none" stroke="${WHITE}" stroke-opacity="0.07" stroke-width="1"/>
+    <radialGradient id="floorShadow" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="${DEEPEST}" stop-opacity="0.65"/>
+      <stop offset="0.6" stop-color="${DEEPEST}" stop-opacity="0.25"/>
+      <stop offset="1" stop-color="${DEEPEST}" stop-opacity="0"/>
+    </radialGradient>
+    <pattern id="dotGrid" width="36" height="36" patternUnits="userSpaceOnUse">
+      <circle cx="18" cy="18" r="1.2" fill="${WHITE}" fill-opacity="0.1"/>
     </pattern>
     <filter id="blur" x="-30%" y="-30%" width="160%" height="160%">
-      <feGaussianBlur stdDeviation="26"/>
+      <feGaussianBlur stdDeviation="34"/>
+    </filter>
+    <filter id="softGlow" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="12" result="blur"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+    <filter id="shadow" x="-25%" y="-25%" width="150%" height="160%">
+      <feDropShadow dx="0" dy="18" stdDeviation="18" flood-color="${DEEPEST}" flood-opacity="0.48"/>
     </filter>
   </defs>`;
 }
 
 function backgroundLayer(p, rnd) {
-  const haloX = between(rnd, 160, 840);
-  const haloY = between(rnd, 200, 520);
-  const haloR = between(rnd, 340, 470);
-  const blurX = between(rnd, 120, 880);
-  const blurY = between(rnd, 760, 1040);
+  const haloX = between(rnd, 280, 720);
+  const haloY = between(rnd, 260, 520);
+  const haloR = between(rnd, 380, 500);
+  const blurX = between(rnd, 180, 820);
+  const blurY = between(rnd, 740, 1020);
   return `<rect width="${CANVAS_W}" height="${CANVAS_H}" fill="url(#bg)"/>
-    <rect width="${CANVAS_W}" height="${CANVAS_H}" fill="url(#grid)"/>
-    <circle cx="${r2(haloX)}" cy="${r2(haloY)}" r="${r2(haloR)}" fill="url(#halo)" opacity="0.86"/>
-    <circle cx="${r2(blurX)}" cy="${r2(blurY)}" r="${r2(between(rnd, 220, 320))}" fill="${hex(p.glow)}" opacity="0.14" filter="url(#blur)"/>
+    <rect width="${CANVAS_W}" height="${CANVAS_H}" fill="url(#dotGrid)"/>
+    <circle cx="${r2(haloX)}" cy="${r2(haloY)}" r="${r2(haloR)}" fill="url(#halo)" opacity="0.82"/>
+    <circle cx="${r2(blurX)}" cy="${r2(blurY)}" r="${r2(between(rnd, 240, 340))}" fill="${hex(p.glow)}" opacity="0.18" filter="url(#blur)"/>
+    <ellipse cx="500" cy="980" rx="340" ry="64" fill="url(#floorShadow)" opacity="0.72"/>
     <rect y="820" width="${CANVAS_W}" height="380" fill="url(#fade)"/>`;
 }
 
 function frameLayer(p) {
-  return `<g fill="none" stroke="${WHITE}" stroke-opacity="0.14">
-      <rect x="48" y="48" width="904" height="1104" rx="38"/>
+  return `<g fill="none" stroke="${WHITE}" stroke-opacity="0.24" stroke-width="2" stroke-linecap="round">
+      <path d="M56 88 V56 H88"/>
+      <path d="M912 56 H944 V88"/>
+      <path d="M56 1112 V1144 H88"/>
+      <path d="M912 1144 H944 V1112"/>
     </g>
-    <g fill="${hex(p.hot)}">
-      <circle cx="90" cy="88" r="5" opacity="0.9"/>
-      <circle cx="110" cy="88" r="5" opacity="0.45"/>
-      <circle cx="130" cy="88" r="5" opacity="0.25"/>
-    </g>`;
+    <circle cx="90" cy="1110" r="4.5" fill="${hex(p.hot)}" opacity="0.85"/>
+    <line x1="108" y1="1110" x2="180" y2="1110" stroke="${WHITE}" stroke-opacity="0.24" stroke-width="2" stroke-linecap="round"/>`;
 }
 
 function accentDots(p, rnd) {
   const dots = [];
-  for (let i = 0; i < 5; i += 1) {
-    dots.push(`<circle cx="${r2(between(rnd, 80, 920))}" cy="${r2(between(rnd, 90, 1110))}" r="${r2(between(rnd, 2, 5))}" fill="${hex(p.soft)}" opacity="0.35"/>`);
+  for (let i = 0; i < 9; i += 1) {
+    dots.push(`<circle cx="${r2(between(rnd, 90, 910))}" cy="${r2(between(rnd, 90, 1110))}" r="${r2(between(rnd, 2, 5))}" fill="${hex(p.soft)}" opacity="${r2(between(rnd, 0.22, 0.6))}"/>`);
   }
   return dots.join('');
 }
 
+// 3D tilted molecular/orbital network with glossy spheres & arched energy tubes.
 function drawNetwork(p, rnd) {
+  const cx = 500;
+  const cy = 580;
+  const rings = [
+    { rx: 220, ry: 120, tilt: -14, count: 5, zScale: 1 },
+    { rx: 360, ry: 195, tilt: 12, count: 7, zScale: 1 }
+  ];
   const nodes = [];
-  for (let i = 0; i < 15; i += 1) {
-    nodes.push({
-      x: between(rnd, 190, 810),
-      y: between(rnd, 260, 960),
-      r: between(rnd, 7, 17),
-      hot: rnd() > 0.72
-    });
-  }
-  const hub = { x: 520, y: 610, r: 64 };
-  const lines = [];
-  nodes.forEach((node, i) => {
-    const dist = Math.hypot(node.x - hub.x, node.y - hub.y);
-    if (dist < 320) {
-      lines.push(`<line x1="${r2(hub.x)}" y1="${r2(hub.y)}" x2="${r2(node.x)}" y2="${r2(node.y)}" stroke="${hex(p.glow)}" stroke-opacity="0.34" stroke-width="2"/>`);
-    }
-    for (let j = i + 1; j < nodes.length; j += 1) {
-      const other = nodes[j];
-      if (Math.hypot(node.x - other.x, node.y - other.y) < 230) {
-        lines.push(`<line x1="${r2(node.x)}" y1="${r2(node.y)}" x2="${r2(other.x)}" y2="${r2(other.y)}" stroke="${WHITE}" stroke-opacity="0.16" stroke-width="1.5"/>`);
-      }
+  rings.forEach((ring, ringIdx) => {
+    const radTilt = (ring.tilt * Math.PI) / 180;
+    for (let i = 0; i < ring.count; i += 1) {
+      const theta = (i / ring.count) * Math.PI * 2 + between(rnd, -0.18, 0.18) + ringIdx * 0.4;
+      const lx = Math.cos(theta) * ring.rx;
+      const ly = Math.sin(theta) * ring.ry;
+      const x = cx + lx * Math.cos(radTilt) - ly * Math.sin(radTilt);
+      const y = cy + lx * Math.sin(radTilt) + ly * Math.cos(radTilt);
+      const depth = Math.sin(theta); // -1 (back) .. +1 (front)
+      nodes.push({
+        x,
+        y,
+        depth,
+        r: (ringIdx === 0 ? 22 : 16) * (0.85 + (depth + 1) * 0.16),
+        hot: (i + ringIdx) % 3 === 0
+      });
     }
   });
-  const circles = nodes.map((node) => `<circle cx="${r2(node.x)}" cy="${r2(node.y)}" r="${r2(node.r)}" fill="${node.hot ? hex(p.hot) : hex(p.soft)}" opacity="${node.hot ? 0.95 : 0.82}"/>
-    <circle cx="${r2(node.x)}" cy="${r2(node.y)}" r="${r2(node.r * 2.4)}" fill="none" stroke="${WHITE}" stroke-opacity="0.12"/>`).join('');
-  return `${lines.join('')}
-    <circle cx="${hub.x}" cy="${hub.y}" r="170" fill="none" stroke="${hex(p.glow)}" stroke-opacity="0.22" stroke-dasharray="6 14"/>
-    <circle cx="${hub.x}" cy="${hub.y}" r="${hub.r + 34}" fill="${hex(p.primary)}" opacity="0.22"/>
-    <circle cx="${hub.x}" cy="${hub.y}" r="${hub.r}" fill="url(#main)"/>
-    <circle cx="${hub.x - 20}" cy="${hub.y - 22}" r="18" fill="${WHITE}" opacity="0.35"/>
-    ${circles}`;
+  const backNodes = nodes.filter((n) => n.depth < 0).sort((a, b) => a.depth - b.depth);
+  const frontNodes = nodes.filter((n) => n.depth >= 0).sort((a, b) => a.depth - b.depth);
+  const drawTubes = (list) => list.map((node) => {
+    const ctrlX = (cx + node.x) / 2;
+    const ctrlY = (cy + node.y) / 2 - 48;
+    return `<path d="M${cx} ${cy} Q${r2(ctrlX)} ${r2(ctrlY)} ${r2(node.x)} ${r2(node.y)}" fill="none" stroke="${node.hot ? hex(p.hot) : hex(p.glow)}" stroke-opacity="${node.depth >= 0 ? 0.62 : 0.28}" stroke-width="${node.depth >= 0 ? 3 : 1.8}"/>`;
+  }).join('');
+  const drawSpheres = (list) => list.map((node) => `<g filter="url(#shadow)">
+    <circle cx="${r2(node.x)}" cy="${r2(node.y)}" r="${r2(node.r * 1.6)}" fill="${node.hot ? hex(p.hot) : hex(p.glow)}" opacity="0.16"/>
+    <circle cx="${r2(node.x)}" cy="${r2(node.y)}" r="${r2(node.r)}" fill="${node.hot ? 'url(#hotOrb)' : 'url(#orb)'}"/>
+  </g>`).join('');
+  return `<ellipse cx="${cx}" cy="${cy}" rx="220" ry="120" fill="none" stroke="${WHITE}" stroke-opacity="0.16" stroke-width="2" transform="rotate(-14 ${cx} ${cy})"/>
+    <ellipse cx="${cx}" cy="${cy}" rx="360" ry="195" fill="none" stroke="${hex(p.glow)}" stroke-opacity="0.22" stroke-width="2" stroke-dasharray="6 12" transform="rotate(12 ${cx} ${cy})"/>
+    ${drawTubes(backNodes)}
+    ${drawSpheres(backNodes)}
+    <circle cx="${cx}" cy="${cy}" r="102" fill="${hex(p.glow)}" opacity="0.22" filter="url(#softGlow)"/>
+    <circle cx="${cx}" cy="${cy}" r="74" fill="url(#orb)" filter="url(#shadow)"/>
+    <ellipse cx="${cx}" cy="${cy}" rx="98" ry="34" fill="none" stroke="${WHITE}" stroke-opacity="0.4" stroke-width="2.5" transform="rotate(-18 ${cx} ${cy})"/>
+    ${drawTubes(frontNodes)}
+    ${drawSpheres(frontNodes)}`;
 }
 
+// 3D isometric extruded growth pillars + floating 3D trend ribbon.
 function drawGrowth(p, rnd) {
-  const baseY = 980;
-  const heights = [190, 280, 370, 470, 590];
-  const bars = [];
-  const points = [];
+  const ox = 250;
+  const oy = 735;
+  const heights = [120, 195, 275, 370, 480];
+  const basePlate = isoBox(ox, oy + 26, -35, -35, -24, 520, 150, 24, {
+    top: 'url(#glass)',
+    left: hex(p.deepA),
+    right: hex(p.shade),
+    opacity: 0.72
+  });
+  const pillars = [];
+  const tops = [];
   for (let i = 0; i < heights.length; i += 1) {
-    const h = heights[i] * between(rnd, 0.92, 1.04);
-    const x = 140 + i * 152;
-    const y = baseY - h;
-    points.push(`${r2(x + 59)} ${r2(y - 26)}`);
-    const fill = i === heights.length - 1 ? hex(p.hot) : 'url(#bar)';
-    bars.push(`<rect x="${x}" y="${r2(y)}" width="118" height="${r2(h)}" rx="20" fill="${fill}" opacity="${i === heights.length - 1 ? 0.96 : 0.86}"/>`);
+    const h = heights[i] * between(rnd, 0.94, 1.04);
+    const x = i * 98;
+    const isPeak = i === heights.length - 1;
+    const colors = isPeak
+      ? { top: hex(p.hotLit), left: hex(p.hot), right: hex(p.hotShade) }
+      : { top: hex(p.soft), left: hex(p.primary), right: hex(p.shade) };
+    pillars.push(isoBox(ox, oy, x, 10, 0, 62, 62, h, colors));
+    tops.push(isoProject(ox, oy, x + 31, 41, h + 46));
   }
-  const guides = [300, 480, 660, 840].map((y) => `<line x1="110" y1="${y}" x2="890" y2="${y}" stroke="${WHITE}" stroke-opacity="0.1" stroke-dasharray="4 12"/>`).join('');
-  const trend = `<polyline points="${points.join(' ')}" fill="none" stroke="${hex(p.hot)}" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
-    <circle cx="${points[4].split(' ')[0]}" cy="${points[4].split(' ')[1]}" r="16" fill="${hex(p.hot)}"/>
-    <circle cx="${points[4].split(' ')[0]}" cy="${points[4].split(' ')[1]}" r="32" fill="none" stroke="${hex(p.hot)}" stroke-opacity="0.4" stroke-width="3"/>`;
-  return `${guides}
-    <line x1="110" y1="${baseY + 4}" x2="890" y2="${baseY + 4}" stroke="${WHITE}" stroke-opacity="0.28" stroke-width="2"/>
-    ${bars.join('')}
-    ${trend}
-    <circle cx="820" cy="300" r="46" fill="none" stroke="${hex(p.glow)}" stroke-opacity="0.5" stroke-width="3"/>
-    <circle cx="820" cy="300" r="22" fill="${hex(p.glow)}" opacity="0.72"/>`;
+  let curveD = `M ${tops[0].x} ${tops[0].y}`;
+  for (let i = 1; i < tops.length; i += 1) {
+    const prev = tops[i - 1];
+    const curr = tops[i];
+    const midX = r2((prev.x + curr.x) / 2);
+    curveD += ` C ${midX} ${prev.y}, ${midX} ${curr.y}, ${curr.x} ${curr.y}`;
+  }
+  const peak = tops[tops.length - 1];
+  const nodes = tops.map((pt, idx) => `<circle cx="${pt.x}" cy="${pt.y}" r="${idx === tops.length - 1 ? 14 : 8}" fill="url(#hotOrb)" filter="url(#shadow)"/>`).join('');
+  return `${basePlate}
+    <g filter="url(#shadow)">${pillars.join('')}</g>
+    <path d="${curveD}" fill="none" stroke="${hex(p.hot)}" stroke-width="6" stroke-linecap="round" filter="url(#softGlow)"/>
+    <path d="${curveD}" fill="none" stroke="${WHITE}" stroke-opacity="0.7" stroke-width="2" stroke-linecap="round"/>
+    ${nodes}
+    <circle cx="${peak.x}" cy="${peak.y}" r="32" fill="none" stroke="${hex(p.hot)}" stroke-opacity="0.5" stroke-width="2.5"/>`;
 }
 
+// True depth-sorted 3D planetary sphere with back/front split orbital rings.
 function drawOrbit(p, rnd) {
   const cx = 500;
-  const cy = 610;
-  const rings = [140, 230, 320, 410];
-  const ringMarkup = rings.map((radius, i) => `<circle cx="${cx}" cy="${cy}" r="${radius}" fill="none" stroke="${WHITE}" stroke-opacity="${0.12 + i * 0.04}" stroke-width="${i === 1 ? 3 : 2}" ${i === 2 ? 'stroke-dasharray="10 16"' : ''}/>`).join('');
-  const dots = rings.map((radius, i) => {
-    const angle = between(rnd, 0, Math.PI * 2);
-    const size = 12 + i * 3;
-    return `<circle cx="${r2(cx + Math.cos(angle) * radius)}" cy="${r2(cy + Math.sin(angle) * radius)}" r="${size}" fill="${i % 2 === 0 ? hex(p.hot) : hex(p.soft)}" opacity="0.92"/>
-      <circle cx="${r2(cx + Math.cos(angle) * radius)}" cy="${r2(cy + Math.sin(angle) * radius)}" r="${size + 12}" fill="none" stroke="${WHITE}" stroke-opacity="0.18"/>`;
+  const cy = 590;
+  const coreR = 118;
+  const ringA = { rx: 350, ry: 110, rot: -24 };
+  const ringB = { rx: 275, ry: 88, rot: 22 };
+  const splitRing = (ring, color, width) => {
+    const back = `<path d="M ${cx - ring.rx} ${cy} A ${ring.rx} ${ring.ry} 0 0 1 ${cx + ring.rx} ${cy}" fill="none" stroke="${color}" stroke-opacity="0.28" stroke-width="${width}" transform="rotate(${ring.rot} ${cx} ${cy})"/>`;
+    const front = `<path d="M ${cx + ring.rx} ${cy} A ${ring.rx} ${ring.ry} 0 0 1 ${cx - ring.rx} ${cy}" fill="none" stroke="${color}" stroke-opacity="0.88" stroke-width="${width + 1}" stroke-linecap="round" transform="rotate(${ring.rot} ${cx} ${cy})" filter="url(#softGlow)"/>`;
+    return { back, front };
+  };
+  const a = splitRing(ringA, hex(p.hot), 4);
+  const b = splitRing(ringB, hex(p.soft), 2.5);
+  const moons = [ringA, ringB].map((ring, idx) => {
+    const theta = between(rnd, 0.2, Math.PI - 0.2);
+    const lx = Math.cos(theta) * ring.rx;
+    const ly = Math.sin(theta) * ring.ry;
+    const rad = (ring.rot * Math.PI) / 180;
+    const x = cx + lx * Math.cos(rad) - ly * Math.sin(rad);
+    const y = cy + lx * Math.sin(rad) + ly * Math.cos(rad);
+    return `<circle cx="${r2(x)}" cy="${r2(y)}" r="${idx === 0 ? 22 : 16}" fill="${idx === 0 ? 'url(#hotOrb)' : 'url(#orb)'}" filter="url(#shadow)"/>`;
   }).join('');
-  return `${ringMarkup}
-    <circle cx="${cx}" cy="${cy}" r="210" fill="url(#halo)" opacity="0.7"/>
-    <circle cx="${cx}" cy="${cy}" r="118" fill="url(#main)"/>
-    <ellipse cx="${cx - 36}" cy="${cy - 44}" rx="44" ry="30" fill="${WHITE}" opacity="0.28" transform="rotate(-24 ${cx - 36} ${cy - 44})"/>
-    <path d="M${cx - 92} ${cy + 62} A118 118 0 0 0 ${cx + 96} ${cy + 48}" fill="none" stroke="${WHITE}" stroke-opacity="0.24" stroke-width="4" stroke-linecap="round"/>
-    ${dots}
-    <g stroke="${WHITE}" stroke-opacity="0.3" stroke-width="2">
-      <path d="M160 220h30M175 205v30"/><path d="M810 930h30M825 915v30"/>
-    </g>`;
+  return `<circle cx="${cx}" cy="${cy}" r="240" fill="url(#halo)" opacity="0.72"/>
+    ${a.back}${b.back}
+    <circle cx="${cx}" cy="${cy}" r="${coreR}" fill="url(#orb)" filter="url(#shadow)"/>
+    <ellipse cx="${cx - 32}" cy="${cy - 38}" rx="42" ry="26" fill="${WHITE}" opacity="0.22" transform="rotate(-25 ${cx - 32} ${cy - 38})"/>
+    ${a.front}${b.front}
+    ${moons}`;
 }
 
+// 3D thick isometric glass/solid architectural stack + floating 3D cubes.
 function drawLayers(p, rnd) {
-  const planes = [0, 1, 2, 3].map((i) => {
-    const scale = 1 - i * 0.08;
-    const y = 300 + i * 165;
-    const fill = i === 1 ? 'url(#main)' : hex(p.primary);
-    return `<g transform="translate(500 ${y}) scale(${r2(scale)})">
-        <path d="M0 -150 L300 0 L0 150 L-300 0 Z" fill="${fill}" opacity="${0.92 - i * 0.14}" stroke="${WHITE}" stroke-opacity="0.22" stroke-width="2"/>
-        <path d="M-300 0 L0 150 L300 0" fill="none" stroke="${WHITE}" stroke-opacity="0.12" stroke-width="2"/>
-      </g>`;
+  const ox = 500;
+  const oy = 330;
+  const layers = [0, 1, 2, 3].map((i) => {
+    const z = (3 - i) * 155 - 390;
+    const size = 270 - i * 12;
+    const offset = -size / 2;
+    const isHighlight = i === 1;
+    const colors = isHighlight
+      ? { top: hex(p.hotLit), left: hex(p.hot), right: hex(p.hotShade), opacity: 0.96 }
+      : { top: hex(p.lit), left: hex(p.primary), right: hex(p.shade), opacity: 0.88 };
+    const shadowZ = z - 18;
+    const cast = isoBox(ox, oy, offset + 12, offset + 12, shadowZ, size - 24, size - 24, 6, {
+      top: DEEPEST, left: DEEPEST, right: DEEPEST, opacity: 0.28
+    });
+    const slab = isoBox(ox, oy, offset, offset, z, size, size, 32, colors);
+    return `${i < 3 ? cast : ''}${slab}`;
   }).join('');
-  const chips = [0, 1, 2].map((i) => {
-    const x = between(rnd, 150, 760);
-    const y = between(rnd, 180, 980);
-    return `<rect x="${r2(x)}" y="${r2(y)}" width="54" height="54" rx="14" fill="${hex(i === 1 ? p.hot : p.soft)}" opacity="${i === 1 ? 0.9 : 0.55}" transform="rotate(${r2(between(rnd, -20, 20))} ${r2(x + 27)} ${r2(y + 27)})"/>`;
+  const cubes = [0, 1, 2].map((i) => {
+    const x = i % 2 === 0 ? -240 : 190;
+    const y = between(rnd, -80, 80);
+    const z = 80 - i * 165;
+    return isoBox(ox, oy, x, y, z, 46, 46, 46, {
+      top: hex(p.soft), left: hex(p.primary), right: hex(p.shade), opacity: 0.94
+    });
   }).join('');
-  return `<line x1="500" y1="180" x2="500" y2="1040" stroke="${WHITE}" stroke-opacity="0.2" stroke-dasharray="5 12"/>
-    ${planes}${chips}`;
+  return `<line x1="500" y1="150" x2="500" y2="1050" stroke="${hex(p.glow)}" stroke-opacity="0.4" stroke-width="2.5" stroke-dasharray="6 12"/>
+    <circle cx="500" cy="150" r="10" fill="url(#hotOrb)" filter="url(#shadow)"/>
+    <g filter="url(#shadow)">${layers}${cubes}</g>`;
 }
 
+// 3D extruded wave ribbons with volumetric crest lighting & floating 3D sphere.
 function drawWave(p, rnd) {
-  const waves = [0, 1, 2, 3].map((i) => {
-    const base = 430 + i * 150;
-    const a = between(rnd, 60, 130);
-    const b = between(rnd, 60, 130);
-    const d = `M-60 ${r2(base + a)} C 220 ${r2(base - a)}, 380 ${r2(base + b)}, 620 ${r2(base - b * 0.4)} S 900 ${r2(base + a * 0.8)}, 1060 ${r2(base - b * 0.3)} L1060 1260 L-60 1260 Z`;
-    const strokeD = d.replace(/ L1060 1260 L-60 1260 Z$/, '');
-    return `<path d="${d}" fill="${i === 2 ? 'url(#main)' : hex(p.primary)}" opacity="${0.4 - i * 0.05}"/>
-      <path d="${strokeD}" fill="none" stroke="${i === 1 ? hex(p.hot) : hex(p.soft)}" stroke-opacity="${i === 1 ? 0.8 : 0.35}" stroke-width="${i === 1 ? 4 : 2}"/>`;
+  const ribbons = [0, 1, 2, 3].map((i) => {
+    const base = 420 + i * 145;
+    const a = between(rnd, 60, 120);
+    const b = between(rnd, 60, 120);
+    const topD = `M-60 ${r2(base + a)} C 220 ${r2(base - a)}, 400 ${r2(base + b)}, 640 ${r2(base - b * 0.4)} S 920 ${r2(base + a * 0.7)}, 1060 ${r2(base - b * 0.3)}`;
+    const bodyD = `${topD} L1060 1260 L-60 1260 Z`;
+    const isHero = i === 1;
+    return `<path d="${bodyD}" fill="${isHero ? 'url(#main)' : hex(p.primary)}" opacity="${0.45 - i * 0.05}" filter="url(#shadow)"/>
+      <path d="${topD}" fill="none" stroke="${isHero ? hex(p.hotLit) : hex(p.soft)}" stroke-opacity="${isHero ? 0.95 : 0.45}" stroke-width="${isHero ? 6 : 2.5}" ${isHero ? 'filter="url(#softGlow)"' : ''}/>`;
   }).join('');
-  return `${waves}
-    <circle cx="770" cy="300" r="74" fill="${hex(p.glow)}" opacity="0.85"/>
-    <circle cx="770" cy="300" r="118" fill="none" stroke="${WHITE}" stroke-opacity="0.2" stroke-width="2"/>
-    <circle cx="770" cy="300" r="162" fill="none" stroke="${WHITE}" stroke-opacity="0.1" stroke-dasharray="4 10"/>`;
+  return `<circle cx="760" cy="295" r="110" fill="url(#halo)" opacity="0.8"/>
+    <circle cx="760" cy="295" r="82" fill="url(#orb)" filter="url(#shadow)"/>
+    ${ribbons}`;
 }
 
+// 3D isometric raised bento blocks on a frosted base board.
 function drawGrid(p, rnd) {
-  const cells = [];
-  for (let row = 0; row < 9; row += 1) {
-    for (let col = 0; col < 7; col += 1) {
-      const x = 150 + col * 100;
-      const y = 240 + row * 100;
-      const roll = rnd();
-      const hot = roll > 0.86;
-      cells.push(`<rect x="${x}" y="${y}" width="72" height="72" rx="16" fill="${hot ? hex(p.hot) : hex(p.primary)}" opacity="${hot ? 0.9 : r2(0.14 + roll * 0.22)}"/>`);
-    }
-  }
-  return `${cells.join('')}
-    <rect x="450" y="240" width="100" height="872" rx="22" fill="${WHITE}" opacity="0.06"/>
-    <circle cx="700" cy="700" r="210" fill="none" stroke="${hex(p.glow)}" stroke-opacity="0.5" stroke-width="4"/>
-    <circle cx="700" cy="700" r="140" fill="url(#halo)" opacity="0.55"/>
-    <path d="M120 1100 L880 300" stroke="${hex(p.hot)}" stroke-opacity="0.45" stroke-width="3" stroke-dasharray="8 14"/>`;
+  const ox = 500;
+  const oy = 470;
+  const board = isoBox(ox, oy + 35, -240, -240, -22, 480, 480, 22, {
+    top: 'url(#glass)', left: hex(p.deepA), right: hex(p.shade), opacity: 0.78
+  });
+  const cells = [
+    { x: -210, y: -210, dx: 195, dy: 195, dz: 64, hot: true },
+    { x: 15, y: -210, dx: 195, dy: 120, dz: 36, hot: false },
+    { x: 15, y: -60, dx: 195, dy: 195, dz: 92, hot: false },
+    { x: -210, y: 15, dx: 195, dy: 195, dz: 44, hot: false },
+    { x: 15, y: 155, dx: 90, dy: 55, dz: 78, hot: true },
+    { x: 120, y: 155, dx: 90, dy: 55, dz: 48, hot: false }
+  ];
+  const blocks = cells.map((c) => {
+    const h = c.dz * between(rnd, 0.9, 1.15);
+    const colors = c.hot
+      ? { top: hex(p.hotLit), left: hex(p.hot), right: hex(p.hotShade) }
+      : { top: hex(p.lit), left: hex(p.primary), right: hex(p.shade) };
+    return isoBox(ox, oy, c.x, c.y, 0, c.dx, c.dy, h, colors);
+  }).join('');
+  return `<circle cx="500" cy="580" r="340" fill="url(#halo)" opacity="0.5"/>
+    ${board}
+    <g filter="url(#shadow)">${blocks}</g>`;
 }
 
+// 3D metallic compass bezel, recessed dial, and 4-facet pyramid needle.
 function drawCompass(p, rnd) {
   const cx = 500;
   const cy = 600;
   const ticks = [];
   for (let i = 0; i < 36; i += 1) {
     const angle = (i * 10 * Math.PI) / 180;
-    const inner = i % 3 === 0 ? 322 : 338;
-    ticks.push(`<line x1="${r2(cx + Math.cos(angle) * inner)}" y1="${r2(cy + Math.sin(angle) * inner)}" x2="${r2(cx + Math.cos(angle) * 362)}" y2="${r2(cy + Math.sin(angle) * 362)}" stroke="${WHITE}" stroke-opacity="${i % 3 === 0 ? 0.5 : 0.22}" stroke-width="${i % 3 === 0 ? 3 : 2}"/>`);
+    const major = i % 3 === 0;
+    const inner = major ? 286 : 306;
+    ticks.push(`<line x1="${r2(cx + Math.cos(angle) * inner)}" y1="${r2(cy + Math.sin(angle) * inner)}" x2="${r2(cx + Math.cos(angle) * 332)}" y2="${r2(cy + Math.sin(angle) * 332)}" stroke="${major ? hex(p.hotLit) : WHITE}" stroke-opacity="${major ? 0.85 : 0.3}" stroke-width="${major ? 3.5 : 1.8}" stroke-linecap="round"/>`);
   }
-  const angle = between(rnd, -0.9, 0.9);
-  const tipX = r2(cx + Math.sin(angle) * 265);
-  const tipY = r2(cy - Math.cos(angle) * 265);
-  const tailX = r2(cx - Math.sin(angle) * 120);
-  const tailY = r2(cy + Math.cos(angle) * 120);
-  const sideX = r2(cx + Math.cos(angle) * 46);
-  const sideY = r2(cy + Math.sin(angle) * 46);
-  return `<circle cx="${cx}" cy="${cy}" r="362" fill="none" stroke="${WHITE}" stroke-opacity="0.18" stroke-width="2"/>
+  const angle = between(rnd, -0.7, 0.7);
+  const tipX = r2(cx + Math.sin(angle) * 255);
+  const tipY = r2(cy - Math.cos(angle) * 255);
+  const tailX = r2(cx - Math.sin(angle) * 140);
+  const tailY = r2(cy + Math.cos(angle) * 140);
+  const rightX = r2(cx + Math.cos(angle) * 46);
+  const rightY = r2(cy + Math.sin(angle) * 46);
+  const leftX = r2(cx - Math.cos(angle) * 46);
+  const leftY = r2(cy - Math.sin(angle) * 46);
+  return `<g filter="url(#shadow)">
+      <circle cx="${cx}" cy="${cy + 14}" r="378" fill="${hex(p.shade)}"/>
+      <circle cx="${cx}" cy="${cy}" r="378" fill="url(#metal)" stroke="${WHITE}" stroke-opacity="0.35" stroke-width="2.5"/>
+      <circle cx="${cx}" cy="${cy}" r="338" fill="${hex(p.deepA)}" stroke="${hex(p.shade)}" stroke-width="6"/>
+    </g>
+    <circle cx="${cx}" cy="${cy}" r="220" fill="url(#halo)" opacity="0.6"/>
     ${ticks.join('')}
-    <circle cx="${cx}" cy="${cy}" r="250" fill="none" stroke="${hex(p.glow)}" stroke-opacity="0.32" stroke-width="2" stroke-dasharray="8 14"/>
-    <circle cx="${cx}" cy="${cy}" r="160" fill="url(#halo)" opacity="0.62"/>
-    <circle cx="${cx}" cy="${cy}" r="84" fill="none" stroke="${WHITE}" stroke-opacity="0.35" stroke-width="3"/>
-    <polygon points="${tipX},${tipY} ${sideX},${sideY} ${tailX},${tailY}" fill="url(#main)"/>
-    <polygon points="${tipX},${tipY} ${r2(cx - Math.cos(angle) * 46)},${r2(cy - Math.sin(angle) * 46)} ${tailX},${tailY}" fill="${hex(p.hot)}" opacity="0.92"/>
-    <circle cx="${cx}" cy="${cy}" r="26" fill="${hex(p.hot)}"/>
-    <circle cx="${cx}" cy="${cy}" r="10" fill="${hex(p.deepA)}"/>`;
+    <g filter="url(#shadow)">
+      <polygon points="${tipX},${tipY} ${rightX},${rightY} ${cx},${cy}" fill="${hex(p.hotLit)}"/>
+      <polygon points="${tipX},${tipY} ${leftX},${leftY} ${cx},${cy}" fill="${hex(p.hot)}"/>
+      <polygon points="${tailX},${tailY} ${rightX},${rightY} ${cx},${cy}" fill="${hex(p.lit)}"/>
+      <polygon points="${tailX},${tailY} ${leftX},${leftY} ${cx},${cy}" fill="${hex(p.shade)}"/>
+    </g>
+    <circle cx="${cx}" cy="${cy}" r="34" fill="url(#orb)" filter="url(#shadow)"/>`;
 }
 
-function flowCard(x, y, p, filled, rnd) {
-  const w = 300;
-  const h = 138;
-  const fill = filled ? 'url(#main)' : WHITE;
-  const opacity = filled ? 0.92 : 0.07;
-  return `<g>
-    <rect x="${x}" y="${y}" width="${w}" height="${h}" rx="26" fill="${fill}" opacity="${opacity}" stroke="${WHITE}" stroke-opacity="0.24" stroke-width="2"/>
-    <circle cx="${x + 46}" cy="${y + 46}" r="20" fill="${filled ? hex(p.deepB) : hex(p.hot)}" opacity="0.9"/>
-    <rect x="${x + 84}" y="${y + 32}" width="${r2(between(rnd, 110, 170))}" height="12" rx="6" fill="${WHITE}" opacity="${filled ? 0.85 : 0.5}"/>
-    <rect x="${x + 84}" y="${y + 56}" width="${r2(between(rnd, 70, 120))}" height="10" rx="5" fill="${WHITE}" opacity="${filled ? 0.6 : 0.28}"/>
-    <rect x="${x + 34}" y="${y + 94}" width="${r2(between(rnd, 120, 210))}" height="8" rx="4" fill="${WHITE}" opacity="${filled ? 0.45 : 0.2}"/>
+// 3D beveled floating glass cards with 3D spheres & tubular connectors.
+function flowCard(x, y, p, filled, stepNum, rnd) {
+  const w = 310;
+  const h = 136;
+  const depth = 16;
+  const bodyFill = filled ? 'url(#main)' : 'url(#glass)';
+  return `<g filter="url(#shadow)">
+    <rect x="${x}" y="${y + depth}" width="${w}" height="${h}" rx="26" fill="${filled ? hex(p.shade) : hex(p.deepA)}" opacity="0.9"/>
+    <rect x="${x}" y="${y}" width="${w}" height="${h}" rx="26" fill="${bodyFill}" stroke="${WHITE}" stroke-opacity="${filled ? 0.5 : 0.28}" stroke-width="2"/>
+    <circle cx="${x + 50}" cy="${y + 68}" r="26" fill="${filled ? 'url(#orb)' : 'url(#hotOrb)'}"/>
+    <text x="${x + 50}" y="${y + 75}" text-anchor="middle" font-family="sans-serif" font-size="20" font-weight="700" fill="${WHITE}">0${stepNum}</text>
+    <rect x="${x + 94}" y="${y + 42}" width="${r2(between(rnd, 120, 178))}" height="12" rx="6" fill="${WHITE}" opacity="${filled ? 0.92 : 0.62}"/>
+    <rect x="${x + 94}" y="${y + 68}" width="${r2(between(rnd, 80, 138))}" height="10" rx="5" fill="${WHITE}" opacity="${filled ? 0.65 : 0.36}"/>
+    <rect x="${x + 94}" y="${y + 92}" width="${r2(between(rnd, 60, 110))}" height="8" rx="4" fill="${WHITE}" opacity="0.28"/>
   </g>`;
 }
 
 function drawFlow(p, rnd) {
   const boxes = [
-    { x: 120, y: 270 },
-    { x: 580, y: 350 },
-    { x: 160, y: 590 },
-    { x: 545, y: 800 }
+    { x: 120, y: 235 },
+    { x: 560, y: 415 },
+    { x: 140, y: 625 },
+    { x: 550, y: 825 }
   ];
-  const connectors = `<path d="M420 340 H520 Q560 340 580 372" fill="none" stroke="${hex(p.hot)}" stroke-opacity="0.75" stroke-width="4" stroke-linecap="round"/>
-    <path d="M580 500 V540 Q580 570 520 590 H460" fill="none" stroke="${hex(p.hot)}" stroke-opacity="0.75" stroke-width="4" stroke-linecap="round"/>
-    <path d="M460 660 V740 Q460 790 520 815 H545" fill="none" stroke="${hex(p.hot)}" stroke-opacity="0.75" stroke-width="4" stroke-linecap="round"/>
-    <circle cx="420" cy="340" r="9" fill="${hex(p.hot)}"/>
-    <circle cx="460" cy="590" r="9" fill="${hex(p.hot)}"/>
-    <circle cx="545" cy="815" r="12" fill="${hex(p.hot)}"/>
-    <circle cx="545" cy="815" r="26" fill="none" stroke="${hex(p.hot)}" stroke-opacity="0.4" stroke-width="3"/>`;
-  const cards = boxes.map((box, index) => flowCard(box.x, box.y, p, index === 1 || index === 3, rnd)).join('');
+  const pipes = [
+    'M430 303 C 520 303, 490 483, 560 483',
+    'M560 483 C 480 483, 520 693, 450 693',
+    'M450 693 C 520 693, 480 893, 550 893'
+  ];
+  const connectors = pipes.map((d) => `<path d="${d}" fill="none" stroke="${hex(p.hot)}" stroke-opacity="0.72" stroke-width="8" stroke-linecap="round" filter="url(#softGlow)"/>
+    <path d="${d}" fill="none" stroke="${WHITE}" stroke-opacity="0.65" stroke-width="2.2" stroke-linecap="round"/>`).join('');
+  const cards = boxes.map((box, index) => flowCard(box.x, box.y, p, index === 1 || index === 3, index + 1, rnd)).join('');
   return `${connectors}${cards}`;
 }
 
+// 3D faceted crystal prism / octahedron starburst with volumetric light cones.
 function drawSpark(p, rnd) {
   const cx = 500;
-  const cy = 600;
-  const rays = [];
-  for (let i = 0; i < 28; i += 1) {
-    const angle = (i / 28) * Math.PI * 2;
-    const inner = 150;
-    const outer = i % 2 === 0 ? between(rnd, 260, 380) : between(rnd, 210, 290);
-    const stroke = i % 4 === 0 ? hex(p.hot) : WHITE;
-    const opacity = i % 4 === 0 ? 0.8 : 0.22;
-    rays.push(`<line x1="${r2(cx + Math.cos(angle) * inner)}" y1="${r2(cy + Math.sin(angle) * inner)}" x2="${r2(cx + Math.cos(angle) * outer)}" y2="${r2(cy + Math.sin(angle) * outer)}" stroke="${stroke}" stroke-opacity="${opacity}" stroke-width="${i % 4 === 0 ? 4 : 2}" stroke-linecap="round"/>`);
+  const cy = 590;
+  const facets = [];
+  const arms = 8;
+  for (let i = 0; i < arms; i += 1) {
+    const a0 = (i / arms) * Math.PI * 2 - Math.PI / 2;
+    const aMid = a0 + Math.PI / arms;
+    const outerR = i % 2 === 0 ? between(rnd, 290, 340) : between(rnd, 210, 250);
+    const innerR = 96;
+    const tipX = r2(cx + Math.cos(a0) * outerR);
+    const tipY = r2(cy + Math.sin(a0) * outerR);
+    const rightX = r2(cx + Math.cos(aMid) * innerR);
+    const rightY = r2(cy + Math.sin(aMid) * innerR);
+    const prevMidX = r2(cx + Math.cos(a0 - Math.PI / arms) * innerR);
+    const prevMidY = r2(cy + Math.sin(a0 - Math.PI / arms) * innerR);
+    const litColor = i % 2 === 0 ? hex(p.hotLit) : hex(p.soft);
+    const darkColor = i % 2 === 0 ? hex(p.hotShade) : hex(p.shade);
+    facets.push(`<polygon points="${cx},${cy} ${tipX},${tipY} ${rightX},${rightY}" fill="${litColor}" opacity="0.92"/>`);
+    facets.push(`<polygon points="${cx},${cy} ${tipX},${tipY} ${prevMidX},${prevMidY}" fill="${darkColor}" opacity="0.88"/>`);
+    facets.push(`<line x1="${cx}" y1="${cy}" x2="${tipX}" y2="${tipY}" stroke="${WHITE}" stroke-opacity="0.6" stroke-width="2"/>`);
   }
-  const starPoints = [];
-  for (let i = 0; i < 16; i += 1) {
-    const angle = (i / 16) * Math.PI * 2 - Math.PI / 2;
-    const radius = i % 2 === 0 ? 190 : 112;
-    starPoints.push(`${r2(cx + Math.cos(angle) * radius)},${r2(cy + Math.sin(angle) * radius)}`);
-  }
-  const satellites = [0, 1, 2, 3, 4].map(() => {
-    const angle = between(rnd, 0, Math.PI * 2);
-    const radius = between(rnd, 330, 430);
-    return `<circle cx="${r2(cx + Math.cos(angle) * radius)}" cy="${r2(cy + Math.sin(angle) * radius)}" r="${r2(between(rnd, 6, 14))}" fill="${hex(p.soft)}" opacity="0.6"/>`;
-  }).join('');
-  return `<circle cx="${cx}" cy="${cy}" r="360" fill="url(#halo)" opacity="0.72"/>
-    <circle cx="${cx}" cy="${cy}" r="330" fill="none" stroke="${WHITE}" stroke-opacity="0.16" stroke-width="2" stroke-dasharray="6 14"/>
-    ${rays.join('')}
-    <polygon points="${starPoints.join(' ')}" fill="url(#main)" opacity="0.88"/>
-    <circle cx="${cx}" cy="${cy}" r="66" fill="${hex(p.hot)}"/>
-    <circle cx="${cx - 18}" cy="${cy - 20}" r="18" fill="${WHITE}" opacity="0.4"/>
-    ${satellites}`;
+  return `<circle cx="${cx}" cy="${cy}" r="360" fill="url(#halo)" opacity="0.8"/>
+    <circle cx="${cx}" cy="${cy}" r="340" fill="none" stroke="${WHITE}" stroke-opacity="0.18" stroke-width="2" stroke-dasharray="6 14"/>
+    <g filter="url(#shadow)">${facets.join('')}</g>
+    <circle cx="${cx}" cy="${cy}" r="66" fill="url(#hotOrb)" filter="url(#shadow)"/>`;
 }
 
+// 3D layered terrain ridges, glowing sun sphere & perspective water reflections.
 function drawHorizon(p, rnd) {
-  const sunX = between(rnd, 420, 580);
-  const horizonY = 820;
+  const sunX = between(rnd, 440, 560);
+  const horizonY = 770;
   return `<clipPath id="sky"><rect x="0" y="0" width="${CANVAS_W}" height="${horizonY}"/></clipPath>
     <g clip-path="url(#sky)">
-      <circle cx="${r2(sunX)}" cy="${horizonY}" r="300" fill="url(#main)"/>
-      <circle cx="${r2(sunX)}" cy="${horizonY}" r="360" fill="none" stroke="${hex(p.hot)}" stroke-opacity="0.45" stroke-width="3"/>
-      <circle cx="${r2(sunX)}" cy="${horizonY}" r="420" fill="none" stroke="${WHITE}" stroke-opacity="0.18" stroke-width="2" stroke-dasharray="8 16"/>
-      <g stroke="${hex(p.glow)}" stroke-opacity="0.55" stroke-width="3" stroke-linecap="round">
-        <line x1="${r2(sunX)}" y1="360" x2="${r2(sunX)}" y2="250"/>
-        <line x1="${r2(sunX - 200)}" y1="440" x2="${r2(sunX - 270)}" y2="360"/>
-        <line x1="${r2(sunX + 200)}" y1="440" x2="${r2(sunX + 270)}" y2="360"/>
-      </g>
-      <g fill="${WHITE}" opacity="0.5">
-        <circle cx="230" cy="280" r="3"/><circle cx="760" cy="250" r="4"/><circle cx="840" cy="420" r="2.5"/><circle cx="170" cy="520" r="2.5"/>
-      </g>
+      <circle cx="${r2(sunX)}" cy="${horizonY}" r="360" fill="url(#halo)" opacity="0.82"/>
+      <circle cx="${r2(sunX)}" cy="${horizonY}" r="265" fill="url(#hotOrb)" filter="url(#softGlow)"/>
+      <circle cx="${r2(sunX)}" cy="${horizonY}" r="340" fill="none" stroke="${WHITE}" stroke-opacity="0.32" stroke-width="2"/>
+      <circle cx="${r2(sunX)}" cy="${horizonY}" r="420" fill="none" stroke="${WHITE}" stroke-opacity="0.16" stroke-width="2" stroke-dasharray="8 16"/>
     </g>
-    <path d="M0 ${horizonY} H1000" stroke="${WHITE}" stroke-opacity="0.35" stroke-width="2"/>
-    <path d="M0 ${horizonY + 60} C 220 ${horizonY - 20}, 420 ${horizonY + 120}, 640 ${horizonY + 40} S 900 ${horizonY - 20}, 1000 ${horizonY + 60} V1200 H0 Z" fill="${hex(p.primary)}" opacity="0.42"/>
-    <path d="M0 ${horizonY + 150} C 260 ${horizonY + 60}, 520 ${horizonY + 200}, 760 ${horizonY + 120} S 940 ${horizonY + 90}, 1000 ${horizonY + 130} V1200 H0 Z" fill="${hex(p.deepC)}" opacity="0.55"/>
-    <g stroke="${hex(p.hot)}" stroke-opacity="0.5" stroke-width="4" stroke-linecap="round">
-      <line x1="${r2(sunX - 110)}" y1="${horizonY + 90}" x2="${r2(sunX + 110)}" y2="${horizonY + 90}"/>
-      <line x1="${r2(sunX - 70)}" y1="${horizonY + 130}" x2="${r2(sunX + 70)}" y2="${horizonY + 130}"/>
-      <line x1="${r2(sunX - 32)}" y1="${horizonY + 170}" x2="${r2(sunX + 32)}" y2="${horizonY + 170}"/>
+    <path d="M0 ${horizonY} L280 ${horizonY - 95} L510 ${horizonY - 15} L760 ${horizonY - 115} L1000 ${horizonY - 25} V${horizonY} H0 Z" fill="${hex(p.shade)}" opacity="0.82"/>
+    <path d="M0 ${horizonY} L280 ${horizonY - 95} L410 ${horizonY} Z" fill="${hex(p.lit)}" opacity="0.28"/>
+    <path d="M760 ${horizonY - 115} L630 ${horizonY} L760 ${horizonY} Z" fill="${hex(p.lit)}" opacity="0.3"/>
+    <path d="M0 ${horizonY} H1000" stroke="${WHITE}" stroke-opacity="0.55" stroke-width="2.5"/>
+    <path d="M0 ${horizonY + 58} C 240 ${horizonY - 18}, 440 ${horizonY + 106}, 660 ${horizonY + 32} S 900 ${horizonY - 14}, 1000 ${horizonY + 52} V1200 H0 Z" fill="${hex(p.primary)}" opacity="0.48"/>
+    <path d="M0 ${horizonY + 148} C 260 ${horizonY + 64}, 520 ${horizonY + 195}, 760 ${horizonY + 118} S 940 ${horizonY + 90}, 1000 ${horizonY + 130} V1200 H0 Z" fill="${hex(p.deepC)}" opacity="0.72"/>
+    <g stroke="${hex(p.hotLit)}" stroke-opacity="0.78" stroke-width="5" stroke-linecap="round" filter="url(#softGlow)">
+      <line x1="${r2(sunX - 140)}" y1="${horizonY + 72}" x2="${r2(sunX + 140)}" y2="${horizonY + 72}"/>
+      <line x1="${r2(sunX - 96)}" y1="${horizonY + 114}" x2="${r2(sunX + 96)}" y2="${horizonY + 114}"/>
+      <line x1="${r2(sunX - 52)}" y1="${horizonY + 156}" x2="${r2(sunX + 52)}" y2="${horizonY + 156}"/>
+      <line x1="${r2(sunX - 20)}" y1="${horizonY + 196}" x2="${r2(sunX + 20)}" y2="${horizonY + 196}"/>
     </g>`;
 }
 
@@ -518,7 +663,7 @@ function buildVisualHtml({ theme, page, index = 0, motif, seed }) {
     motif: chosen,
     html: `<!DOCTYPE html>
 <html lang="zh-CN"><head><meta charset="utf-8"><style>
-html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:${hex(mixColors(theme.secondary, DEEPEST, 0.6))};}
+html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:${hex(mixColors(theme.secondary, DEEPEST, 0.45))};}
 svg{display:block;width:100vw;height:100vh;}
 </style></head><body>${svg}</body></html>`
   };

@@ -191,7 +191,7 @@ async function buildPPT({
   sendProgress(95, '正在保存文件...');
   const filePath = await saveDialog(`${deckTitle}.pptx`);
   if (!filePath) {
-    return { success: false, error: '用户取消保存' };
+    return { success: false, canceled: true, error: '用户取消保存' };
   }
   await pptx.writeFile({ fileName: filePath });
   sendProgress(100, 'PPT 生成完成');

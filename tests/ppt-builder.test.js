@@ -169,7 +169,7 @@ describe('ppt-builder buildPPT', () => {
       saveDialog: async () => null,
       sendProgress: () => {}
     });
-    expect(result).toEqual({ success: false, error: '用户取消保存' });
+    expect(result).toEqual({ success: false, canceled: true, error: '用户取消保存' });
   });
 
   it('writes one slide per outline entry plus a closing slide across all layout variants', async () => {

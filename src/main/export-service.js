@@ -8,6 +8,13 @@ const { buildPreviewModel } = require('./slide-preview');
 
 let worker = null;
 let workerReady = false;
+let exportQueue = Promise.resolve();
+
+function runExclusive(task) {
+  const run = exportQueue.then(task, task);
+  exportQueue = run.catch(() => {});
+  return run;
+}
 
 const EXPORT_WIDTH = 1280;
 const EXPORT_HEIGHT = 720;
@@ -202,9 +209,14 @@ async function exportPdf({ payload, filePath, sendProgress }) {
 
 async function exportDeck({ format, filePath, payload, sendProgress }) {
   if (!filePath) return { success: false, canceled: true, error: '用户取消保存' };
-  if (format === 'png') return exportPng({ payload, filePath, sendProgress });
-  if (format === 'pdf') return exportPdf({ payload, filePath, sendProgress });
-  throw new Error(`不支持的导出格式: ${format}`);
+  if (format !== 'png' && format !== 'pdf') {
+    throw new Error(`不支持的导出格式: ${format}`);
+  }
+  return runExclusive(() => (
+    format === 'png'
+      ? exportPng({ payload, filePath, sendProgress })
+      : exportPdf({ payload, filePath, sendProgress })
+  ));
 }
 
 module.exports = {

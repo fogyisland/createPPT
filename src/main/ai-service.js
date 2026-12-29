@@ -268,7 +268,7 @@ async function generateContent(topic, pages, apiKey, apiEndpoint, modelName, tem
     apiKey,
     apiEndpoint,
     modelName,
-    temperature: temperature || 0.7,
+    temperature: typeof temperature === 'number' && Number.isFinite(temperature) ? temperature : 0.7,
     maxTokens: baseBudget,
     timeoutMs: FIRST_TIMEOUT_MS,
     reasoningEffort

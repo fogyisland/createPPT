@@ -15,6 +15,13 @@ const SETTLE_MS = 60;
 // 150 KB instead of 1.5+ MB while staying visually lossless at slide size.
 const JPEG_QUALITY = 92;
 let worker = null;
+let captureQueue = Promise.resolve();
+
+function runExclusive(task) {
+  const run = captureQueue.then(task, task);
+  captureQueue = run.catch(() => {});
+  return run;
+}
 
 function delay(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -60,19 +67,21 @@ function withTimeout(promise, timeoutMs, message) {
 }
 
 async function captureHtml(html, { width = CANVAS_W, height = CANVAS_H } = {}) {
-  const win = getWorker();
-  win.setContentSize(width, height);
-  const dataUrl = `data:text/html;charset=utf-8,${encodeURIComponent(html)}`;
-  await withTimeout(win.loadURL(dataUrl), CAPTURE_TIMEOUT_MS, '本地配图渲染超时');
-  // Give Chromium a moment to finish the first composited frame before capture.
-  await delay(SETTLE_MS);
-  const image = await withTimeout(
-    win.webContents.capturePage({ x: 0, y: 0, width, height }),
-    CAPTURE_TIMEOUT_MS,
-    '本地配图截图超时'
-  );
-  if (!image || image.isEmpty()) throw new Error('本地配图渲染结果为空');
-  return image.toJPEG(JPEG_QUALITY);
+  return runExclusive(async () => {
+    const win = getWorker();
+    win.setContentSize(width, height);
+    const dataUrl = `data:text/html;charset=utf-8,${encodeURIComponent(html)}`;
+    await withTimeout(win.loadURL(dataUrl), CAPTURE_TIMEOUT_MS, '本地配图渲染超时');
+    // Give Chromium a moment to finish the first composited frame before capture.
+    await delay(SETTLE_MS);
+    const image = await withTimeout(
+      win.webContents.capturePage({ x: 0, y: 0, width, height }),
+      CAPTURE_TIMEOUT_MS,
+      '本地配图截图超时'
+    );
+    if (!image || image.isEmpty()) throw new Error('本地配图渲染结果为空');
+    return image.toJPEG(JPEG_QUALITY);
+  });
 }
 
 async function renderVisual({ theme, page, index = 0, motif, previousMotif }) {

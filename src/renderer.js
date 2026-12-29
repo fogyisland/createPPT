@@ -219,8 +219,9 @@ async function loadSettings() {
     apiEndpointInput.value = settings.apiEndpoint || '';
     modelNameInput.value = settings.modelName || '';
     apiKeyInput.value = settings.apiKey || '';
-    temperatureInput.value = settings.temperature || 0.7;
-    tempValue.textContent = settings.temperature || 0.7;
+    const initialTemp = settings.temperature ?? 0.7;
+    temperatureInput.value = initialTemp;
+    tempValue.textContent = initialTemp;
     maxTokensInput.value = settings.maxTokens || 4000;
     if (reasoningEffortSelect) {
       const storedEffort = settings.reasoningEffort;
@@ -1285,6 +1286,11 @@ async function generateFinalPPT() {
       topic: topicInput.value.trim()
     });
 
+    if (result?.canceled) {
+      updateProgress(100, '已取消保存');
+      statusText.textContent = '已取消保存 PPT';
+      return;
+    }
     if (result.success && result.output) {
       updateProgress(100, 'PPT 生成完成!');
       showOutput(result.output);
@@ -1369,6 +1375,9 @@ previewArea.addEventListener('input', (e) => {
     scheduleDraftSave();
     const match = e.target.id.match(/-(\d+)$/);
     if (match) updatePageImageUi(Number(match[1]));
+  } else if (e.target.matches?.('textarea[id^="notes-"]')) {
+    syncOutlineFromEditor();
+    scheduleDraftSave();
   }
 });
 
@@ -1649,7 +1658,13 @@ function restorePendingDraft() {
     languageSelect.value = draft.language;
   }
   const themeId = draft.themeId || 'corporate';
-  if (themes[themeId]) selectTheme(themeId, null, { redrawImages: false });
+  if (themes[themeId]) {
+    selectTheme(themeId, null, { redrawImages: false });
+  } else if (themeId === 'custom' && draft.customPrimary) {
+    customThemePrimary = draft.customPrimary;
+    if (customThemeColor) customThemeColor.value = `#${draft.customPrimary.replace(/^#/, '')}`;
+    applyCustomTheme(draft.customPrimary).catch((err) => console.warn('恢复自定义配色失败:', err));
+  }
   removeDraftBanner();
   renderEditablePages();
   statusText.textContent = `已恢复草稿（第 ${currentContent.outline.length} 页）`;

@@ -51,6 +51,20 @@ function sanitizeFileName(name, fallback = '演示文稿') {
   return cleaned || fallback;
 }
 
+function resolveSaveDefaultPath(fileName) {
+  const configured = String(settings.get('outputPath') || '').trim();
+  if (!configured || configured === './output') return fileName;
+  const resolved = path.resolve(configured);
+  try {
+    if (fs.existsSync(resolved) && fs.statSync(resolved).isDirectory()) {
+      return path.join(resolved, fileName);
+    }
+  } catch {
+    // Fall back to bare filename if configured directory is inaccessible.
+  }
+  return fileName;
+}
+
 function sanitizeReference(reference) {
   if (!reference || typeof reference !== 'object') return null;
   const text = String(reference.text || '').trim();
@@ -368,7 +382,7 @@ function register(getMainWindow) {
       const baseName = sanitizeFileName(content.title || '演示大纲', '演示大纲');
       const extension = format === 'md' ? '.md' : '.json';
       const { canceled, filePath } = await dialog.showSaveDialog(getMainWindow(), {
-        defaultPath: `${baseName}${extension}`,
+        defaultPath: resolveSaveDefaultPath(`${baseName}${extension}`),
         filters: format === 'md'
           ? [{ name: 'Markdown 大纲', extensions: ['md'] }]
           : [{ name: 'JSON 大纲', extensions: ['json'] }]
@@ -417,7 +431,7 @@ function register(getMainWindow) {
       const baseName = sanitizeFileName(payload.model.deckTitle);
       const mainWindow = getMainWindow();
       const { canceled, filePath } = await dialog.showSaveDialog(mainWindow, {
-        defaultPath: format === 'pdf' ? `${baseName}.pdf` : `${baseName}-slides.png`,
+        defaultPath: resolveSaveDefaultPath(format === 'pdf' ? `${baseName}.pdf` : `${baseName}-slides.png`),
         filters: format === 'pdf'
           ? [{ name: 'PDF 文档', extensions: ['pdf'] }]
           : [{ name: 'PNG 图片', extensions: ['png'] }]
@@ -447,7 +461,7 @@ function register(getMainWindow) {
         saveDialog: async (defaultName) => {
           const mainWindow = getMainWindow();
           const { filePath } = await dialog.showSaveDialog(mainWindow, {
-            defaultPath: defaultName,
+            defaultPath: resolveSaveDefaultPath(defaultName),
             filters: [{ name: 'PowerPoint', extensions: ['pptx'] }]
           });
           return filePath || null;
