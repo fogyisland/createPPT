@@ -955,6 +955,8 @@ async function generateLocalImageForPage(pageData, index, progress, previousMoti
       index,
       previousMotif,
       style: localVisualStyleSelect?.value || 'auto',
+      topic: topicInput.value.trim(),
+      direction: directionSelect?.value || 'auto',
       themeId: currentThemeId || styleSelect.value,
       customPrimary: themes.custom?.primary || customThemePrimary
     });
@@ -1246,6 +1248,8 @@ async function redrawLocalImagesForTheme(indexes) {
         index,
         motif: meta.motif || '',
         style: localVisualStyleSelect?.value || 'auto',
+        topic: topicInput.value.trim(),
+        direction: directionSelect?.value || 'auto',
         themeId: currentThemeId || styleSelect.value,
         customPrimary: themes.custom?.primary || customThemePrimary
       });

@@ -103,11 +103,76 @@ function normalizeVisualStyle(value) {
   return CONCRETE_STYLES.includes(key) ? key : '';
 }
 
-function resolveVisualStyle(style, index = 0, seed = '') {
+function escXml(value) {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function clipLabel(value, maxLen = 12) {
+  const clean = String(value ?? '').replace(/\s+/g, ' ').trim();
+  if (clean.length <= maxLen) return clean;
+  return `${clean.slice(0, maxLen - 1)}…`;
+}
+
+function extractTagFromItem(item) {
+  const raw = typeof item === 'string' ? item : (item && item.text) || '';
+  const text = String(raw || '').trim();
+  if (!text) return '';
+  const split = text.split(/[：:|｜]/);
+  const candidate = (split[0] || text).trim();
+  return clipLabel(candidate, 10);
+}
+
+function extractSceneTokens({ topic = '', page = null } = {}) {
+  const title = String((page && page.title) || '').trim();
+  const content = Array.isArray(page && page.content) ? page.content : [];
+  const tags = content.map(extractTagFromItem).filter(Boolean).slice(0, 4);
+  const kicker = clipLabel(topic || (page && page.summary) || '', 14);
+  const headline = clipLabel(title, 16);
+  return { kicker, headline, tags };
+}
+
+const DIRECTION_STYLE_POOLS = {
+  executive: ['studio3d', 'editorial', 'minimal3d', 'frosted'],
+  review: ['editorial', 'minimal3d', 'studio3d', 'clay'],
+  training: ['clay', 'frosted', 'editorial', 'minimal3d'],
+  pitch: ['studio3d', 'frosted', 'duotone', 'metallic'],
+  launch: ['duotone', 'frosted', 'clay', 'studio3d'],
+  academic: ['blueprint', 'editorial', 'minimal3d', 'studio3d'],
+  proposal: ['blueprint', 'studio3d', 'editorial', 'metallic'],
+  marketing: ['duotone', 'clay', 'frosted', 'studio3d']
+};
+
+function pickStylePool(topic = '', page = null, direction = 'auto') {
+  const text = `${topic} ${pageText(page)}`.toLowerCase();
+  if (/(ai|智能|算法|算力|模型|芯片|代码|软件|系统|云|数据|网络|赛博|未来|科技)/.test(text)) {
+    return ['studio3d', 'neon', 'blueprint', 'metallic'];
+  }
+  if (/(工程|制造|建筑|工业|能源|汽车|硬件|架构|基建|物流|城市)/.test(text)) {
+    return ['blueprint', 'metallic', 'studio3d', 'editorial'];
+  }
+  if (/(教育|医疗|健康|环保|生态|农业|校园|公益|文化|生活)/.test(text)) {
+    return ['clay', 'frosted', 'editorial', 'minimal3d'];
+  }
+  if (/(品牌|营销|增长|消费|零售|发布|创意|设计|活动|电商)/.test(text)) {
+    return ['duotone', 'frosted', 'clay', 'studio3d'];
+  }
+  if (DIRECTION_STYLE_POOLS[direction]) return DIRECTION_STYLE_POOLS[direction];
+  return CONCRETE_STYLES;
+}
+
+function resolveVisualStyle(style, index = 0, seed = '', context = null) {
   const normalized = normalizeVisualStyle(style);
   if (normalized && normalized !== 'auto') return normalized;
-  const pick = (Math.abs(Number(index) || 0) + hashString(String(seed || 'slide'))) % CONCRETE_STYLES.length;
-  return CONCRETE_STYLES[pick];
+  const pool = context
+    ? pickStylePool(context.topic, context.page, context.direction)
+    : CONCRETE_STYLES;
+  const pick = (Math.abs(Number(index) || 0) + hashString(String(seed || 'slide'))) % pool.length;
+  return pool[pick];
 }
 
 function hashString(value) {
@@ -430,20 +495,28 @@ function backgroundLayer(p, rnd, styleId = 'studio3d') {
     <rect y="820" width="${CANVAS_W}" height="380" fill="url(#fade)"/>`;
 }
 
-function frameLayer(p, styleId = 'studio3d') {
-  if (styleId === 'frosted' || styleId === 'clay') {
-    return `<circle cx="96" cy="1104" r="5" fill="${hex(p.hot)}" opacity="0.8"/>`;
-  }
+function frameLayer(p, styleId = 'studio3d', tokens = null) {
   const stroke = hex(p.frameInk || WHITE);
   const opacity = styleId === 'editorial' ? 0.28 : 0.24;
+  const pillFill = p.isLightBg ? WHITE : DEEPEST;
+  const pillText = p.isLightBg ? hex(p.frameInk || '1A2230') : WHITE;
+  const caption = tokens && (tokens.headline || tokens.kicker);
+  const badge = caption
+    ? `<g>
+        <rect x="64" y="1064" width="${Math.min(872, Math.max(220, caption.length * 24 + 72))}" height="52" rx="26" fill="${pillFill}" fill-opacity="${p.isLightBg ? 0.86 : 0.56}" stroke="${stroke}" stroke-opacity="0.22" stroke-width="1.5"/>
+        <circle cx="96" cy="1090" r="6" fill="${hex(p.hot)}"/>
+        <text x="116" y="1097" font-family="sans-serif" font-size="22" font-weight="600" fill="${pillText}" opacity="0.92">${escXml(caption)}</text>
+      </g>`
+    : `<circle cx="90" cy="1110" r="4.5" fill="${hex(p.hot)}" opacity="0.85"/>
+       <line x1="108" y1="1110" x2="180" y2="1110" stroke="${stroke}" stroke-opacity="${opacity}" stroke-width="2" stroke-linecap="round"/>`;
+  if (styleId === 'frosted' || styleId === 'clay') return badge;
   return `<g fill="none" stroke="${stroke}" stroke-opacity="${opacity}" stroke-width="2" stroke-linecap="round">
       <path d="M56 88 V56 H88"/>
       <path d="M912 56 H944 V88"/>
       <path d="M56 1112 V1144 H88"/>
       <path d="M912 1144 H944 V1112"/>
     </g>
-    <circle cx="90" cy="1110" r="4.5" fill="${hex(p.hot)}" opacity="0.85"/>
-    <line x1="108" y1="1110" x2="180" y2="1110" stroke="${stroke}" stroke-opacity="${opacity}" stroke-width="2" stroke-linecap="round"/>`;
+    ${badge}`;
 }
 
 function accentDots(p, rnd) {
@@ -691,23 +764,27 @@ function drawCompass(p, rnd) {
 }
 
 // 3D beveled floating glass cards with 3D spheres & non-colliding Z-flow pipes.
-function flowCard(x, y, p, filled, stepNum, rnd) {
+function flowCard(x, y, p, filled, stepNum, rnd, label = '') {
   const w = 310;
   const h = 136;
   const depth = 16;
   const bodyFill = filled ? 'url(#main)' : 'url(#glass)';
+  const titleMarkup = label
+    ? `<text x="${x + 94}" y="${y + 62}" font-family="sans-serif" font-size="22" font-weight="700" fill="${WHITE}" opacity="0.96">${escXml(clipLabel(label, 9))}</text>
+       <rect x="${x + 94}" y="${y + 82}" width="${r2(between(rnd, 90, 160))}" height="8" rx="4" fill="${WHITE}" opacity="0.34"/>`
+    : `<rect x="${x + 94}" y="${y + 42}" width="${r2(between(rnd, 120, 178))}" height="12" rx="6" fill="${WHITE}" opacity="${filled ? 0.92 : 0.62}"/>
+       <rect x="${x + 94}" y="${y + 68}" width="${r2(between(rnd, 80, 138))}" height="10" rx="5" fill="${WHITE}" opacity="${filled ? 0.65 : 0.36}"/>
+       <rect x="${x + 94}" y="${y + 92}" width="${r2(between(rnd, 60, 110))}" height="8" rx="4" fill="${WHITE}" opacity="0.28"/>`;
   return `<g filter="url(#shadow)">
     <rect x="${x}" y="${y + depth}" width="${w}" height="${h}" rx="26" fill="${filled ? hex(p.shade) : hex(p.deepA)}" opacity="0.92"/>
     <rect x="${x}" y="${y}" width="${w}" height="${h}" rx="26" fill="${bodyFill}" stroke="${WHITE}" stroke-opacity="${filled ? 0.52 : 0.28}" stroke-width="2"/>
     <circle cx="${x + 50}" cy="${y + 68}" r="26" fill="${filled ? 'url(#orb)' : 'url(#hotOrb)'}"/>
     <text x="${x + 50}" y="${y + 75}" text-anchor="middle" font-family="sans-serif" font-size="20" font-weight="700" fill="${WHITE}">0${stepNum}</text>
-    <rect x="${x + 94}" y="${y + 42}" width="${r2(between(rnd, 120, 178))}" height="12" rx="6" fill="${WHITE}" opacity="${filled ? 0.92 : 0.62}"/>
-    <rect x="${x + 94}" y="${y + 68}" width="${r2(between(rnd, 80, 138))}" height="10" rx="5" fill="${WHITE}" opacity="${filled ? 0.65 : 0.36}"/>
-    <rect x="${x + 94}" y="${y + 92}" width="${r2(between(rnd, 60, 110))}" height="8" rx="4" fill="${WHITE}" opacity="0.28"/>
+    ${titleMarkup}
   </g>`;
 }
 
-function drawFlow(p, rnd) {
+function drawFlow(p, rnd, tokens = null) {
   const boxes = [
     { x: 120, y: 220 },
     { x: 560, y: 405 },
@@ -719,9 +796,10 @@ function drawFlow(p, rnd) {
     'M715 557 C 715 620, 295 555, 295 615',
     'M450 683 C 515 683, 495 888, 550 888'
   ];
+  const tags = (tokens && tokens.tags) || [];
   const connectors = pipes.map((d) => `<path d="${d}" fill="none" stroke="${hex(p.hot)}" stroke-opacity="0.72" stroke-width="8" stroke-linecap="round" filter="url(#softGlow)"/>
     <path d="${d}" fill="none" stroke="${WHITE}" stroke-opacity="0.65" stroke-width="2.2" stroke-linecap="round"/>`).join('');
-  const cards = boxes.map((box, index) => flowCard(box.x, box.y, p, index === 1 || index === 3, index + 1, rnd)).join('');
+  const cards = boxes.map((box, index) => flowCard(box.x, box.y, p, index === 1 || index === 3, index + 1, rnd, tags[index] || '')).join('');
   return `${connectors}${cards}`;
 }
 
@@ -792,27 +870,28 @@ const DRAWERS = {
   horizon: drawHorizon
 };
 
-function buildVisualSvg({ theme, motif, seed, style, index = 0 }) {
+function buildVisualSvg({ theme, motif, seed, style, index = 0, page = null, topic = '', direction = 'auto' }) {
   const motifId = normalizeMotif(motif) || 'spark';
-  const styleId = resolveVisualStyle(style, index, seed || motifId);
+  const styleId = resolveVisualStyle(style, index, seed || motifId, { topic, page, direction });
   const rnd = seededRandom(seed);
   const palette = buildPalette(theme, styleId);
+  const tokens = extractSceneTokens({ topic, page });
   const drawer = DRAWERS[motifId];
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${CANVAS_W} ${CANVAS_H}" preserveAspectRatio="xMidYMid slice" width="100%" height="100%" role="img" aria-label="${motifLabel(motifId)}">
     ${svgDefs(palette)}
     ${backgroundLayer(palette, rnd, styleId)}
-    <g>${drawer(palette, rnd)}</g>
-    ${frameLayer(palette, styleId)}
+    <g>${drawer(palette, rnd, tokens)}</g>
+    ${frameLayer(palette, styleId, tokens)}
     ${accentDots(palette, rnd)}
   </svg>`;
 }
 
-function buildVisualHtml({ theme, page, index = 0, motif, seed, style }) {
+function buildVisualHtml({ theme, page, index = 0, motif, seed, style, topic = '', direction = 'auto' }) {
   const chosen = normalizeMotif(motif) || selectMotif(page, index);
-  const svgSeed = seed || `${(page && page.title) || ''}|${index}|${chosen}`;
-  const chosenStyle = resolveVisualStyle(style, index, svgSeed);
+  const svgSeed = seed || `${topic}|${(page && page.title) || ''}|${index}|${chosen}`;
+  const chosenStyle = resolveVisualStyle(style, index, svgSeed, { topic, page, direction });
   const palette = buildPalette(theme, chosenStyle);
-  const svg = buildVisualSvg({ theme, motif: chosen, seed: svgSeed, style: chosenStyle, index });
+  const svg = buildVisualSvg({ theme, motif: chosen, seed: svgSeed, style: chosenStyle, index, page, topic, direction });
   return {
     motif: chosen,
     style: chosenStyle,

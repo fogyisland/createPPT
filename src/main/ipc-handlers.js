@@ -228,7 +228,9 @@ function register(getMainWindow) {
         index: params.index || 0,
         motif: params.motif,
         previousMotif: params.previousMotif,
-        style: params.style || settings.get('localVisualStyle')
+        style: params.style || settings.get('localVisualStyle'),
+        topic: params.topic || '',
+        direction: params.direction || settings.get('contentDirection')
       });
       return { success: true, ...visual };
     } catch (err) {
