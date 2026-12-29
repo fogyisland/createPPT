@@ -73,7 +73,7 @@ textarea {
 .app-shell {
   height: 100vh;
   width: 100%;
-  max-width: 1440px;
+  max-width: none;
   margin: 0 auto;
   padding: 0 24px 8px;
   display: flex;
@@ -1284,7 +1284,7 @@ textarea.form-control {
   flex: 1;
   min-height: 0;
   width: 100%;
-  max-width: 1120px;
+  max-width: none;
   margin: 0 auto;
   overflow-y: auto;
   padding-bottom: 8px;
@@ -1546,7 +1546,7 @@ textarea.form-control {
 
 /* ============= About ============= */
 .about-container {
-  max-width: 980px;
+  max-width: none;
 }
 
 .about-hero {

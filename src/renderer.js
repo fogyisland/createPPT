@@ -184,6 +184,8 @@ function visualStyleSummary(value = currentVisualStyle()) {
 
 function updateVisualStyleLabels() {
   const label = visualStyleSummary();
+  const sidebarLabel = document.getElementById('sidebarVisualStyleLabel');
+  if (sidebarLabel) sidebarLabel.textContent = label;
   const settingsLabel = document.getElementById('settingsVisualStyleLabel');
   if (settingsLabel) settingsLabel.textContent = `当前风格：${label}`;
   const editorBtn = document.getElementById('editorStylePickerBtn');
@@ -241,6 +243,7 @@ function setVisualStyle(value, { persist = true } = {}) {
   }
 }
 
+document.getElementById('sidebarStylePickerBtn')?.addEventListener('click', openVisualStylePicker);
 document.getElementById('openStylePickerFromSettings')?.addEventListener('click', openVisualStylePicker);
 document.getElementById('visualStyleResetBtn')?.addEventListener('click', () => setVisualStyle('auto'));
 document.getElementById('visualStylePresets')?.addEventListener('click', (e) => {
