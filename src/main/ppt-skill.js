@@ -98,6 +98,31 @@ const COMPACT_LAYOUT_SKILL = [
 
 const COMPACT_COPY_RULES = '标题为结论句(≤30字，忌空泛)；summary为一句话核心判断(18-42字，不与标题重复)；content为3-5条完整短句(14-36字，含事实/依据/做法)；notes为口语演讲备注(40-90字)。';
 
+// How much text a page may carry. Without this the model has no notion of
+// density: a ten page deck and a three page deck get the same wall of text,
+// and the user cannot ask for a terse or a thorough version.
+const DENSITY_RULES = {
+  concise: {
+    label: '精简',
+    rule: '每页 2-3 条要点、每条 ≤20 字、整页正文合计 ≤120 字；只留最关键的结论与一个支撑事实，不展开机制'
+  },
+  standard: {
+    label: '标准',
+    rule: '每页 3-5 条要点、每条 14-36 字、整页正文合计 ≤200 字；结论先行，每条带一个依据或做法'
+  },
+  'text-heavy': {
+    label: '详实',
+    rule: '每页 4-6 条要点、每条 20-48 字、整页正文合计 ≤320 字；在结论之外补齐机制、边界条件与落地步骤'
+  }
+};
+
+const DEFAULT_DENSITY = 'standard';
+
+function describeDensity(density) {
+  const rule = DENSITY_RULES[density] || DENSITY_RULES[DEFAULT_DENSITY];
+  return `内容密度（${rule.label}）：${rule.rule}。`;
+}
+
 function compactMotifList() {
   // The guide carries the semantic meaning of every motif, so the model picks
   // a motif that fits the page instead of copying a fixed value from an
@@ -123,6 +148,9 @@ module.exports = {
   CORE_THEORY_SKILL,
   COMPACT_LAYOUT_SKILL,
   COMPACT_COPY_RULES,
+  DENSITY_RULES,
+  DEFAULT_DENSITY,
+  describeDensity,
   compactMotifList,
   compactDiagramList,
   buildChapterRule,

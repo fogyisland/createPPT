@@ -4,7 +4,8 @@ const { THEMES } = require('./themes');
 const { describeThemeGuides } = require('./theme-guide');
 const {
   CORE_THEORY_SKILL, COMPACT_LAYOUT_SKILL, COMPACT_COPY_RULES,
-  compactMotifList, compactDiagramList, buildChapterRule, describeStructureSkill
+  compactMotifList, compactDiagramList, buildChapterRule, describeStructureSkill,
+  describeDensity, DEFAULT_DENSITY
 } = require('./ppt-skill');
 const { normalizeOutlinePlan, normalizePage } = require('./outline-schema');
 const { auditOutline } = require('./slide-qa');
@@ -52,13 +53,14 @@ async function fetchWithTimeout(url, options, timeoutMs, externalSignal) {
   }
 }
 
-function buildOutlinePrompt(topic, pages, directionId = DEFAULT_DIRECTION_ID, reference = null, language = 'auto') {
+function buildOutlinePrompt(topic, pages, directionId = DEFAULT_DIRECTION_ID, reference = null, language = 'auto', density = DEFAULT_DENSITY) {
   const direction = getDirection(directionId);
   const referenceSection = buildReferenceSection(reference);
   return `你是咨询公司 PPT 策划总监，围绕主题为「${direction.label}」策划刚好 ${pages} 页的演示文稿。
 
 主题：${topic}
 ${describeDirection(direction.id)}
+${describeDensity(density)}
 
 ${CORE_THEORY_SKILL}
 ${describeStructureSkill(direction.id, topic, pages)}
@@ -224,10 +226,10 @@ function isUsablePlan(parsed, pages) {
   return !(Number.isFinite(pages) && pages > 0 && list.length < pages);
 }
 
-async function generateContent(topic, pages, apiKey, apiEndpoint, modelName, temperature, maxTokens, direction, reference, language = 'auto', reasoningEffort = DEFAULT_REASONING_EFFORT) {
+async function generateContent(topic, pages, apiKey, apiEndpoint, modelName, temperature, maxTokens, direction, reference, language = 'auto', reasoningEffort = DEFAULT_REASONING_EFFORT, density = DEFAULT_DENSITY) {
   const baseBudget = maxTokens || 4000;
   const request = {
-    prompt: buildOutlinePrompt(topic, pages, direction, reference, language),
+    prompt: buildOutlinePrompt(topic, pages, direction, reference, language, density),
     apiKey,
     apiEndpoint,
     modelName,
@@ -286,12 +288,12 @@ async function generateContent(topic, pages, apiKey, apiEndpoint, modelName, tem
 // replies with no recoverable JSON throw instead of fabricating placeholder
 // pages (the UI offers an explicit "skip AI" action for a manual skeleton).
 
-function buildRepairPrompt(topic, pages, warnings, direction, language = 'auto') {
+function buildRepairPrompt(topic, pages, warnings, direction, language = 'auto', density = DEFAULT_DENSITY) {
   return `修复质检标出的页面，保持原观点与事实不变，勿编造数据。
 主题：${topic || '未命名演示'}｜${directionLine(direction)}
 待修页面：${JSON.stringify(pages, null, 2)}
 问题：\n${warnings.map((warning) => `- ${warning}`).join('\n')}
-要求：只输出 JSON 数组 [{"page":页码,"title":"标题","summary":"主旨","content":["要点"],"notes":"备注","visual":"母题id"}]；${COMPACT_COPY_RULES} 保留「数值|说明」「类别|数值」「|表格行」「第一阶段 …」「对象：说明」写法；${compactMotifList()}；逐一消除问题且页码一致；语言：${describeLanguage(language, topic).promptLine}`;
+要求：只输出 JSON 数组 [{"page":页码,"title":"标题","summary":"主旨","content":["要点"],"notes":"备注","visual":"母题id"}]；${COMPACT_COPY_RULES} ${describeDensity(density)} 保留「数值|说明」「类别|数值」「|表格行」「第一阶段 …」「对象：说明」写法；${compactMotifList()}；逐一消除问题且页码一致；语言：${describeLanguage(language, topic).promptLine}`;
 }
 
 function parseLooseJson(candidate) {
@@ -355,17 +357,17 @@ function mergeRepairPatches(outline, patches, flagged) {
 // QA-driven repair loop: only pages named in the audit warnings are sent back
 // to the model, their patches are merged into the plan, then the whole outline
 // is audited again to report what (if anything) still needs attention.
-async function repairContent({ topic, content, apiKey, apiEndpoint, modelName, temperature, maxTokens, direction, language = 'auto', reasoningEffort = DEFAULT_REASONING_EFFORT }) {
+async function repairContent({ topic, content, apiKey, apiEndpoint, modelName, temperature, maxTokens, direction, language = 'auto', reasoningEffort = DEFAULT_REASONING_EFFORT, density = DEFAULT_DENSITY }) {
   if (!String(apiKey || '').trim()) throw new Error('请先在「模型服务」中填写 API Key');
   const outline = Array.isArray(content && content.outline) ? content.outline : [];
-  const warnings = auditOutline(outline);
+  const warnings = auditOutline(outline, { density });
   if (warnings.length === 0) {
     return { content, repaired: false, warnings: [], repairedPages: [] };
   }
   const flagged = collectFlaggedPages(warnings, outline.length);
   const pages = flagged.map((index) => ({ page: index + 1, ...outline[index], visual: outline[index].visual || '' }));
   const reply = await requestChatContent({
-    prompt: buildRepairPrompt(topic, pages, warnings, direction, language),
+    prompt: buildRepairPrompt(topic, pages, warnings, direction, language, density),
     apiKey,
     apiEndpoint,
     modelName,
@@ -378,7 +380,7 @@ async function repairContent({ topic, content, apiKey, apiEndpoint, modelName, t
   const merged = mergeRepairPatches(outline, patches, flagged);
   const { content: plan, repairs } = normalizeOutlinePlan({ title: content.title, outline: merged }, { topic });
   if (repairs.length > 0) log.warn('Repair normalisation repairs:', repairs);
-  const remaining = auditOutline(plan.outline);
+  const remaining = auditOutline(plan.outline, { density });
   return {
     content: plan,
     repaired: true,
@@ -390,7 +392,7 @@ async function repairContent({ topic, content, apiKey, apiEndpoint, modelName, t
 // Single-page revision: one page goes to the model with a free-form editing
 // instruction and only that page comes back, already normalised, so the rest
 // of the plan stays exactly as the user edited it.
-function buildRevisePrompt(topic, page, pageNum, instruction, direction, language = 'auto') {
+function buildRevisePrompt(topic, page, pageNum, instruction, direction, language = 'auto', density = DEFAULT_DENSITY) {
   const current = {
     title: page.title || '',
     summary: page.summary || '',
@@ -403,7 +405,7 @@ function buildRevisePrompt(topic, page, pageNum, instruction, direction, languag
 主题：${topic || '未命名演示'}｜${directionLine(direction)}
 当前内容：${JSON.stringify(current, null, 2)}
 修改要求：${instruction}
-要求：只输出 JSON 对象 {"title":"标题","summary":"主旨","content":["要点"],"notes":"备注","visual":"母题id"}；${COMPACT_COPY_RULES} 保留「数值|说明」「类别|数值」「|表格行」「第一阶段 …」「对象：说明」写法；${compactMotifList()}；${compactDiagramList()}；语言：${describeLanguage(language, topic).promptLine}`;
+要求：只输出 JSON 对象 {"title":"标题","summary":"主旨","content":["要点"],"notes":"备注","visual":"母题id"}；${COMPACT_COPY_RULES} ${describeDensity(density)} 保留「数值|说明」「类别|数值」「|表格行」「第一阶段 …」「对象：说明」写法；${compactMotifList()}；${compactDiagramList()}；语言：${describeLanguage(language, topic).promptLine}`;
 }
 
 function parseRevisedPage(text, basePage, pageNum) {
@@ -435,14 +437,14 @@ function parseRevisedPage(text, basePage, pageNum) {
   return page;
 }
 
-async function revisePage({ topic, page, pageNum, instruction, apiKey, apiEndpoint, modelName, temperature, maxTokens, direction, language = 'auto', reasoningEffort = DEFAULT_REASONING_EFFORT }) {
+async function revisePage({ topic, page, pageNum, instruction, apiKey, apiEndpoint, modelName, temperature, maxTokens, direction, language = 'auto', reasoningEffort = DEFAULT_REASONING_EFFORT, density = DEFAULT_DENSITY }) {
   if (!String(apiKey || '').trim()) throw new Error('请先在「模型服务」中填写 API Key');
   const request = String(instruction || '').trim();
   if (!request) throw new Error('请先填写这一页的修改要求');
   if (!page || typeof page !== 'object') throw new Error('缺少需要改写的页面内容');
   const number = Number.isInteger(pageNum) && pageNum > 0 ? pageNum : 1;
   const reply = await requestChatContent({
-    prompt: buildRevisePrompt(topic, page, number, request, direction, language),
+    prompt: buildRevisePrompt(topic, page, number, request, direction, language, density),
     apiKey,
     apiEndpoint,
     modelName,

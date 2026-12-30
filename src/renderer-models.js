@@ -29,6 +29,11 @@ async function loadSettings() {
       const storedLanguage = settings.outputLanguage;
       languageSelect.value = storedLanguage === 'en' ? 'en' : (storedLanguage && storedLanguage !== 'auto' ? 'zh' : 'auto');
     }
+    if (densitySelect) {
+      densitySelect.value = settings.contentDensity === 'concise' || settings.contentDensity === 'text-heavy'
+        ? settings.contentDensity
+        : 'standard';
+    }
     savedTemplateId = typeof settings.templateId === 'string' ? settings.templateId : '';
     applyImageConfigMode(settings.imageConfigMode === 'independent' ? 'independent' : 'shared');
     applyImageProvider(settings.imageProvider === 'cloud' ? 'cloud' : 'local');
@@ -481,6 +486,11 @@ languageSelect?.addEventListener('change', () => {
   window.electronAPI.saveSettings({ outputLanguage: currentLanguage() })
     .catch((err) => logWarn('保存内容语言失败:', err.message || err));
   schedulePreviewRefresh(0);
+});
+
+densitySelect?.addEventListener('change', () => {
+  window.electronAPI.saveSettings({ contentDensity: currentDensity() })
+    .catch((err) => logWarn('保存内容密度失败:', err.message || err));
 });
 
 async function requestThemeRecommendation({ silent = false } = {}) {

@@ -132,7 +132,7 @@ async function loadImagesByPage(outline, images, startIndex, warnings) {
 }
 
 async function buildPPT({
-  content, themeId, customPrimary, customTheme, themeMode = 'light', images, topic, language, diagramStyle = 'clean', morph = true, saveDialog, sendProgress
+  content, themeId, customPrimary, customTheme, themeMode = 'light', images, topic, language, diagramStyle = 'clean', morph = true, density, saveDialog, sendProgress
 }) {
   const warnings = [];
   const outline = Array.isArray(content && content.outline) ? content.outline : [];
@@ -146,7 +146,7 @@ async function buildPPT({
     ...resolveTheme(themeId, customPrimary || (customTheme && customTheme.primary), customTheme, themeMode),
     labels
   };
-  warnings.push(...auditOutline(outline));
+  warnings.push(...auditOutline(outline, { density }));
   await preloadMermaidDiagrams(content);
   await preloadInfographics(content, theme, diagramStyle);
 

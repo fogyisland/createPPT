@@ -356,10 +356,10 @@ violin、dumbbell、stacked area、radar、gauge、funnel —— 而这些在中
 
 | Presenton 特性 | 本应用对应位置 | 规模 |
 |---|---|---|
-| **`verbosity` 档位**（`concise` / `standard` / `text-heavy`）+ `tone` 档位，注入大纲提示词 | `ai-service.js` 的 `buildOutlinePrompt()`（55-76 行）与 `buildRepairPrompt()`（289 行）—— 在现有「页数 / 语言」选择器旁加一个下拉，把密度指令拼进提示词。**本应用目前完全没有内容密度控制**（grep `verbosity|density|简洁|详细` → 只有 QA 告警）。**这是整个应用最可见的缺口。** | S |
+| **`verbosity` 档位**（`concise` / `standard` / `text-heavy`）+ `tone` 档位，注入大纲提示词 | ✅ **已落地**：设置项 `contentDensity` + 创建页下拉；`ppt-skill.describeDensity()` 按档注入每页条数、每条字数与整页总字数；质检侧 `slide-qa.js` 的 `PAGE_TEXT_LIMITS` 用同一预算，超预算的页进入既有修复回路。`tone`（语气档）尚未做 | S |
 | **`slides_markdown` 输入**（每页一段 Markdown，跳过大纲生成；LLM 只选版式与映射字段） | 与 §3.5 配对 → 一个「Markdown 直出」模式 | S/M |
 | **Markdown 表格的数值列 → 自动选图表 / 表格版式** | `slide-layouts.js` 的 `selectContentLayout()` 现在只认 `A|B` 管道行 → 扩成识别**数值列**并路由到原生图表版式 | M |
-| **`MAX_OUTLINE_WORDS = 100` 每页硬上限（可配）** | `outline-schema.js` 的 `MAX_ITEM_LENGTH = 140` 是**每条**上限 → 加**每页**字数 / 词数预算，防止模型把一整段塞进一页 | S |
+| **`MAX_OUTLINE_WORDS = 100` 每页硬上限（可配）** | ✅ **已落地**（中文口径）：`describeDensity` 的「整页正文合计 ≤N 字」提示 + `slide-qa.js` 的 `PAGE_TEXT_LIMITS` 校验 | S |
 
 **风险**：Apache-2.0 若抄代码需保留署名（NOTICE）。若只借鉴**提示词措辞**，
 自己重写中文提示词更稳妥。**光"密度旋钮"一项：S 规模、约 30 行。**
@@ -458,7 +458,7 @@ RST 那部分可选 —— 简化的「论点-证据-结论」清单能拿到 80
 |---|---|---|---|---|---|
 | **P0** | 修 `jszip` 幽灵依赖（§2.1） | 极小 | 0 | 0 | ✅ **已完成**（显式声明 + `tests/dependencies.test.js` 守护） |
 | **P1** | 放开 `@antv/infographic` 全部 ~107 个模板（§3.1） | S | 0 | 0 | ✅ **已完成**（实测可用 143 个，播报 21 个代表模板） |
-| **P2** | 内容密度旋钮 `verbosity`/`tone` + 每页字数预算（§3.6） | S | 0 | 0 | **最高用户可见 ROI**，本应用目前完全没有密度控制 |
+| **P2** | 内容密度旋钮 `verbosity`/`tone` + 每页字数预算（§3.6） | S | 0 | 0 | ✅ **已完成**：设置项 `contentDensity`（`concise` / `standard` / `text-heavy`），创建页下拉；提示词按档注入每页条数、每条字数与整页总字数（120 / 200 / 320 字）；质检侧同一预算（`slide-qa.js` 的 `PAGE_TEXT_LIMITS`），超预算的页被标记并进入既有修复回路 |
 | **P3** | 真实文本度量（§2.3）：先试**零依赖**的离屏 Chromium `measureText`，不够再上 `fontkit`（§3.2） | M | 0~1 MB | 0~1 MB | 中文溢出是首要投诉 |
 | **P4** | Markdown 导入通路（§3.5） | S | `markdown-it` 2 MB | +2 MB | "粘贴我的 deck" |
 | **P5** | 叙事评审回路（§3.7，只移植提示词） | M | 0 | 0 | deck 级论证质量 |

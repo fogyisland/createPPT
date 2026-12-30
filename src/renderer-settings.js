@@ -5,6 +5,13 @@ function currentLanguage() {
   const value = languageSelect?.value || 'auto';
   return value === 'zh' || value === 'en' ? value : 'auto';
 }
+
+// How much text a page may carry. The main process turns this into the
+// density rule that goes into the outline prompt.
+function currentDensity() {
+  const value = densitySelect?.value || 'standard';
+  return value === 'concise' || value === 'text-heavy' ? value : 'standard';
+}
 const generatedImages = {};
 // Per-page illustration metadata: { motif, provider: 'local'|'cloud', key }.
 // `key` fingerprints the page copy + theme at generation time so the UI can

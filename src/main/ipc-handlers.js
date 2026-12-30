@@ -189,7 +189,8 @@ function register(getMainWindow) {
         modelName: params.modelName || settings.get('modelName'),
         temperature: settings.get('temperature'),
         maxTokens: settings.get('maxTokens'),
-        reasoningEffort: params.reasoningEffort || settings.get('reasoningEffort')
+        reasoningEffort: params.reasoningEffort || settings.get('reasoningEffort'),
+        density: settings.get('contentDensity')
       });
       return { success: true, ...result };
     } catch (err) {
@@ -214,7 +215,8 @@ function register(getMainWindow) {
         modelName: params.modelName || settings.get('modelName'),
         temperature: settings.get('temperature'),
         maxTokens: settings.get('maxTokens'),
-        reasoningEffort: params.reasoningEffort || settings.get('reasoningEffort')
+        reasoningEffort: params.reasoningEffort || settings.get('reasoningEffort'),
+        density: settings.get('contentDensity')
       });
       return { success: true, ...result };
     } catch (err) {
@@ -397,7 +399,8 @@ function register(getMainWindow) {
       const chosenLanguage = language || settings.get('outputLanguage');
       const content = await generateContent(
         topic, clampPages(pages), apiKey, endpoint, model, temperature, maxTokens, chosenDirection,
-        sanitizeReference(reference), chosenLanguage, settings.get('reasoningEffort')
+        sanitizeReference(reference), chosenLanguage, settings.get('reasoningEffort'),
+        settings.get('contentDensity')
       );
       return { success: true, content };
     } catch (err) {
@@ -624,6 +627,7 @@ function register(getMainWindow) {
         customTheme: customThemeOptions(params.customTheme),
         themeMode: params.themeMode || settings.get('themeMode') || 'light',
         diagramStyle: params.diagramStyle || settings.get('diagramStyle') || 'clean',
+        density: settings.get('contentDensity'),
         language: params.language || settings.get('outputLanguage'),
         sendProgress: (percent, text) => event.sender.send('ppt-progress', { percent, text }),
         saveDialog: async (defaultName) => {

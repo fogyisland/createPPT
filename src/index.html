@@ -131,6 +131,18 @@
 
               <div class="field-group">
                 <div class="label-row">
+                  <label class="form-label" for="densitySelect">内容密度</label>
+                </div>
+                <select id="densitySelect" class="form-select">
+                  <option value="concise">精简（每页 2–3 条要点）</option>
+                  <option value="standard">标准（每页 3–5 条要点）</option>
+                  <option value="text-heavy">详实（每页 4–6 条要点）</option>
+                </select>
+                <p class="form-text mb-0">决定每页承载多少文字。精简适合路演与电梯汇报，详实适合评审与方案宣讲。</p>
+              </div>
+
+              <div class="field-group">
+                <div class="label-row">
                   <span class="form-label">配色主题</span>
                   <span class="theme-label-actions">
                     <button id="recommendThemeBtn" class="btn-link-inline" type="button" title="由 AI 根据主题与大纲推荐配色">AI 推荐</button>

@@ -24,6 +24,7 @@ const defaultSettings = {
   themeMode: 'light',
   diagramStyle: 'clean',
   contentDirection: 'auto',
+  contentDensity: 'standard',
   outputLanguage: 'auto',
   templateId: ''
 };
@@ -62,6 +63,7 @@ const SETTINGS_RULES = {
     type: 'enum',
     values: ['auto', 'executive', 'review', 'training', 'pitch', 'launch', 'academic', 'proposal', 'marketing']
   },
+  contentDensity: { type: 'enum', values: ['concise', 'standard', 'text-heavy'] },
   outputLanguage: { type: 'enum', values: ['auto', 'zh', 'en'] },
   templateId: { type: 'string', maxLength: 60 }
 };

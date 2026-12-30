@@ -13,6 +13,18 @@ const SOLO_ITEM_LIMIT = 85;
 const MAX_ITEMS = 6;
 const MIN_CONTENT_ITEMS = 2;
 const SHORT_SINGLE_LIMIT = 12;
+// How much copy one page may carry. A page that overruns it will not fit the
+// layout: the bullets shrink, overflow or get truncated.
+const PAGE_TEXT_LIMITS = {
+  concise: 120,
+  standard: 200,
+  'text-heavy': 320
+};
+const DEFAULT_PAGE_TEXT_LIMIT = PAGE_TEXT_LIMITS.standard;
+
+function pageTextLimit(density) {
+  return PAGE_TEXT_LIMITS[density] || DEFAULT_PAGE_TEXT_LIMIT;
+}
 
 function auditSummary(page, index, title, warnings) {
   const label = `第 ${index + 1} 页`;
@@ -32,7 +44,7 @@ function auditSummary(page, index, title, warnings) {
   }
 }
 
-function auditBody(index, title, items, warnings) {
+function auditBody(index, title, items, warnings, textLimit) {
   const label = `第 ${index + 1} 页`;
   const isSection = isSectionTitle(title);
   if (items.length > MAX_ITEMS) {
@@ -46,9 +58,13 @@ function auditBody(index, title, items, warnings) {
   if (items.length < MIN_CONTENT_ITEMS && items[0].length < SHORT_SINGLE_LIMIT) {
     warnings.push(`${label}要点过少（只有 1 条短语），请补充到 3–5 条有信息量的要点`);
   }
+  const total = items.reduce((sum, item) => sum + item.length, 0);
+  if (total > textLimit) {
+    warnings.push(`${label}正文过长（合计 ${total} 字），超出当前密度上限 ${textLimit} 字，建议合并或精简要点`);
+  }
 }
 
-function auditPage(page, index, warnings, isContentPage = false) {
+function auditPage(page, index, warnings, isContentPage = false, textLimit = DEFAULT_PAGE_TEXT_LIMIT) {
   const label = `第 ${index + 1} 页`;
   const title = String((page && page.title) || '').trim();
   const items = normalizeItems(page && page.content);
@@ -56,7 +72,7 @@ function auditPage(page, index, warnings, isContentPage = false) {
     if (!title) warnings.push(`${label}缺少标题`);
     if (title.length > TITLE_LIMIT) warnings.push(`${label}标题过长（${title.length} 字），建议精简到 ${TITLE_LIMIT} 字以内`);
     auditSummary(page, index, title, warnings);
-    auditBody(index, title, items, warnings);
+    auditBody(index, title, items, warnings, textLimit);
     if (items.length >= 2 && items.every((row) => row.includes('|') || row.includes('｜'))) {
       const cols = items[0].split(/[|｜]/).length;
       if (cols > 5 && items.every((row) => row.split(/[|｜]/).length === cols)) {
@@ -85,8 +101,9 @@ function auditRhythm(page, index, previousLayout, warnings) {
   return layout;
 }
 
-function auditOutline(outline) {
+function auditOutline(outline, options = {}) {
   if (!Array.isArray(outline) || outline.length === 0) return ['大纲内容为空，无法生成 PPT'];
+  const textLimit = pageTextLimit(options.density);
   const warnings = [];
   let previousLayout = '';
   let previousVisual = '';
@@ -100,7 +117,7 @@ function auditOutline(outline) {
       return;
     }
     const isContentPage = index >= 2 || (index === 1 && !isTocPage(page));
-    auditPage(page, index, warnings, isContentPage);
+    auditPage(page, index, warnings, isContentPage, textLimit);
     if (isContentPage) {
       const titleKey = String(page.title || '').trim().toLowerCase();
       if (titleKey && seenTitles.has(titleKey)) {
@@ -118,4 +135,4 @@ function auditOutline(outline) {
   return warnings;
 }
 
-module.exports = { auditOutline, PLACEHOLDER_RE };
+module.exports = { auditOutline, pageTextLimit, PAGE_TEXT_LIMITS, PLACEHOLDER_RE };

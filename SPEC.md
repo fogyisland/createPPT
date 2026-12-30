@@ -7,7 +7,7 @@
 - **项目名称**：Booming AI PPT 生成器（npm 包名 `ai-ppt-generator`，`appId: com.aippt.generator`，保留以兼容既有用户数据目录）
 - **类型**：Electron 桌面应用（Windows 为主，可打包 macOS / Linux）
 - **作者 / 仓库**：fogyisland · <https://github.com/fogyisland/createPPT>
-- **核心流程**：主题（+ 参考资料 / 内容方向 / 主题 / 页数）→ AI 生成大纲 → 可编辑（实时 16:9 预览、单页 AI 改稿、质检修复、增删排序）→ 配图（本地生图 / 云端 AI 生图）→ 导出 `.pptx` / PDF / PNG
+- **核心流程**：主题（+ 参考资料 / 内容方向 / 内容密度 / 主题 / 页数）→ AI 生成大纲 → 可编辑（实时 16:9 预览、单页 AI 改稿、质检修复、增删排序）→ 配图（本地生图 / 云端 AI 生图）→ 导出 `.pptx` / PDF / PNG
 
 ## 2. 技术栈
 
@@ -16,7 +16,10 @@
 - **PPT 生成**：PptxGenJS 4
 - **设置存储**：`userData/settings.json`，API Key 经 `safeStorage` 加密
 - **测试**：vitest 4；**代码检查**：ESLint 10 flat config；**打包**：electron-builder（Windows NSIS / macOS dmg+zip / Linux AppImage+deb），`electron-updater` 懒加载用于打包版自动更新
-- **无额外重依赖**：不引入 zod、openai SDK、Playwright、sharp、jszip、pdf-parse、mammoth、pdfjs 等；docx / pptx / pdf / zip 解析均自研（仅用 Node 内置 `zlib`）
+- **无额外重依赖**：不引入 zod、openai SDK、Playwright、sharp、pdf-parse、mammoth、pdfjs 等；docx / pptx / pdf / zip **读取**均自研（仅用 Node 内置 `zlib`）
+- **例外（jszip）**：PptxGenJS 写出的 PPTX 需要在写盘前改写 OOXML（Morph 转场、矢量插画兜底 PNG），
+  这一步的 **写入** 用 `jszip`（MIT，876 KB，已在安装包内，体积不增）；**读取** 侧仍是自研的 `zip-reader.js`。
+  若要彻底去掉它，需为 `zip-reader.js` 补一个同源的 zip 写入器（见 `docs/INTEGRATION.md` §2.1）
 
 ## 3. 界面结构
 
@@ -112,10 +115,11 @@
 | modelName | MiniMax-Text-01 | 文本模型 |
 | apiKey | （空，加密） | 文本模型密钥 |
 | temperature | 0.7 | 采样温度 |
-| maxTokens | 4000 | 最大 token，界面可设范围 1000–1000000（1M） |
+| maxTokens | 4000 | 最大 token，界面可设范围 1000–32000 |
 | reasoningEffort | none | 思考强度：`none` / `minimal` / `low` / `medium` / `high` / `default`（不指定） |
 | outputPath | ./output | 默认输出目录 |
 | contentDirection | auto | 内容方向 |
+| contentDensity | standard | 内容密度：`concise` / `standard` / `text-heavy`，决定每页承载多少文字 |
 | outputLanguage | auto | 内容语言：`auto` / `zh` / `en` |
 | templateId | （空） | 最近套用的场景模板 ID |
 | imageProvider | local | `local` / `cloud` |

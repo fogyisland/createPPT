@@ -94,6 +94,9 @@ app.whenReady().then(async () => {
         hasTemplatePptxBtn: Boolean(document.getElementById('templatePptxBtn')),
         hasLanguageSelect: Boolean(document.getElementById('languageSelect')),
         languageValue: document.getElementById('languageSelect') ? document.getElementById('languageSelect').value : '',
+        hasDensitySelect: Boolean(document.getElementById('densitySelect')),
+        densityValue: document.getElementById('densitySelect') ? document.getElementById('densitySelect').value : '',
+        densityOptions: document.getElementById('densitySelect') ? document.getElementById('densitySelect').options.length : 0,
         hasReasoningSelect: Boolean(document.getElementById('reasoningEffort')),
         reasoningValue: document.getElementById('reasoningEffort') ? document.getElementById('reasoningEffort').value : '',
         maxTokensMax: document.getElementById('maxTokens') ? document.getElementById('maxTokens').max : '',
@@ -199,6 +202,9 @@ app.whenReady().then(async () => {
     if (homeState.brandTitle !== 'Booming AI PPT 生成器') failures.push('brand title');
     if (!homeState.hasTemplateSelect || homeState.hasTemplateOptions < 3 || !homeState.hasTemplatePptxBtn) failures.push('template controls');
     if (!homeState.hasLanguageSelect || homeState.languageValue !== 'zh') failures.push('language select');
+    if (!homeState.hasDensitySelect || homeState.densityValue !== 'standard' || homeState.densityOptions !== 3) {
+      failures.push('content density select');
+    }
     if (!homeState.hasReasoningSelect || homeState.reasoningValue !== 'none') failures.push('reasoning effort select');
     if (homeState.maxTokensMax !== '32000') failures.push('maxTokens upper bound');
     if (!homeState.hasBridge) failures.push('preload bridge missing');
