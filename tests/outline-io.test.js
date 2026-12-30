@@ -85,6 +85,72 @@ describe('Markdown export / import', () => {
   });
 });
 
+describe('Markdown from an arbitrary deck', () => {
+  it('reads "# 标题" as a page title and "---" as a page break', () => {
+    const md = [
+      '# 演示标题',
+      '',
+      '# 结论页',
+      '一段正文说明',
+      '- 支撑点一',
+      '- 支撑点二',
+      '',
+      '---',
+      '',
+      '# 第二页',
+      '另一段正文'
+    ].join('\n');
+    const parsed = outlineIo.fromMarkdown(md);
+    expect(parsed.title).toBe('演示标题');
+    expect(parsed.outline).toHaveLength(2);
+    expect(parsed.outline[0].title).toBe('结论页');
+    expect(parsed.outline[0].content).toEqual(['一段正文说明', '支撑点一', '支撑点二']);
+    expect(parsed.outline[1].title).toBe('第二页');
+  });
+
+  it('takes the deck title from the YAML front matter', () => {
+    const md = ['---', 'title: 演示标题', '---', '', '## 正文页', '- 要点'].join('\n');
+    const parsed = outlineIo.fromMarkdown(md);
+    expect(parsed.title).toBe('演示标题');
+    expect(parsed.outline).toHaveLength(1);
+    expect(parsed.outline[0].title).toBe('正文页');
+  });
+
+  it('turns a numeric two column table into chart rows', () => {
+    const md = [
+      '## 收入趋势',
+      '',
+      '| 年份 | 收入 |',
+      '| --- | --- |',
+      '| 2021 | 120 |',
+      '| 2022 | 150 |',
+      '| 2023 | 190 |'
+    ].join('\n');
+    const parsed = outlineIo.fromMarkdown(md);
+    // The header names the measure, so the rows are "label | value".
+    expect(parsed.outline[0].content).toEqual(['2021|120', '2022|150', '2023|190']);
+  });
+
+  it('keeps a wider table as native table rows', () => {
+    const md = [
+      '## 产品对比',
+      '',
+      '| 产品 | 价格 | 说明 |',
+      '| --- | --- | --- |',
+      '| 甲 | 100 | 稳定 |',
+      '| 乙 | 200 | 更快 |'
+    ].join('\n');
+    const parsed = outlineIo.fromMarkdown(md);
+    expect(parsed.outline[0].content).toEqual(['产品|价格|说明', '甲|100|稳定', '乙|200|更快']);
+  });
+
+  it('never lets the separator row become a content row', () => {
+    const md = ['## 页', '', '| a | b |', '| --- | --- |', '| 1 | 2 |'].join('\n');
+    const parsed = outlineIo.fromMarkdown(md);
+    expect(parsed.outline[0].content.join('\n')).not.toContain('---');
+  });
+});
+
 describe('file helpers', () => {
   it('detects format by extension and content', () => {
     expect(outlineIo.detectFormat('deck.MD')).toBe('md');

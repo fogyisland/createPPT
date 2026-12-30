@@ -206,6 +206,13 @@ describe('document dispatcher', () => {
     expect(pdf.text).toContain('Hello PDF');
   });
 
+  it('reads a Markdown file as reference material', () => {
+    const md = extractDocumentText(withTempFile('笔记.md', '# 标题\n\n正文内容\n\n- 要点一\n- 要点二'));
+    expect(md).toMatchObject({ fileName: '笔记.md', kind: 'Markdown', clipped: false });
+    expect(md.text).toContain('正文内容');
+    expect(md.text).toContain('要点一');
+  });
+
   it('explains unsupported formats and empty files', () => {
     expect(() => extractDocumentText(withTempFile('旧版.doc', 'x'))).toThrow('另存为 .docx / .pptx');
     expect(() => extractDocumentText(withTempFile('旧版.ppt', 'x'))).toThrow('另存为 .docx / .pptx');

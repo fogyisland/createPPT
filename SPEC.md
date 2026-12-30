@@ -151,9 +151,16 @@
 
 ## 13. 参考资料
 
-- 支持 `.docx`（`docx-text.js`）、`.pptx`（`pptx-text.js`）、`.pdf`（`pdf-text.js`），统一经 `zip-reader.js` / `xml-utils.js` / `document-text.js` 提取纯文本
+- 支持 `.docx`（`docx-text.js`）、`.pptx`（`pptx-text.js`）、`.pdf`（`pdf-text.js`）、`.md` / `.markdown`（直接按纯文本读取），统一经 `zip-reader.js` / `xml-utils.js` / `document-text.js` 提取纯文本
 - 单个文件上限 60MB，解析文本上限 150000 字，提示词仅注入前 12000 字
 - 仅用于首次大纲生成
+
+### 13.1 大纲导入（JSON / Markdown）
+
+`outline-io.js` 自研解析器，不引入第三方 Markdown 库。除应用自己的导出格式外，还读常见的 Markdown deck 写法：
+YAML front matter（其中的 `title:` 作为演示标题）、`---` 分页、`# 标题` 作页标题，以及 Markdown 表格
+（`| a | b |`）—— 两列且数据为数字的表转成图表行（`标签|数值`），其余保留表头成为原生表格行。
+分隔行 `| --- | --- |` 不会被当成内容行。
 
 ## 14. 模块清单
 

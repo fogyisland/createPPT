@@ -15,8 +15,18 @@ const SUPPORTED_KINDS = {
   '.docm': 'Word',
   '.pptx': 'PPT',
   '.pptm': 'PPT',
-  '.pdf': 'PDF'
+  '.pdf': 'PDF',
+  '.md': 'Markdown',
+  '.markdown': 'Markdown'
 };
+
+// Markdown is already plain text, so it needs no parser: the whole file
+// becomes the reference material.
+function extractMarkdown(filePath) {
+  const text = fs.readFileSync(filePath, 'utf8').replace(/^\uFEFF/, '');
+  if (!text.trim()) throw new Error('Markdown 文件为空');
+  return { kind: 'Markdown', text, meta: { chars: text.length } };
+}
 
 function extractByExtension(ext, buf) {
   if (ext === '.docx' || ext === '.docm') return extractDocx(buf);
@@ -25,7 +35,7 @@ function extractByExtension(ext, buf) {
   if (ext === '.doc' || ext === '.ppt' || ext === '.xls' || ext === '.xlsx') {
     throw new Error(`旧版或暂不支持的格式（${ext}）：请另存为 .docx / .pptx 或导出 PDF 后再上传`);
   }
-  throw new Error('仅支持 Word（.docx）、PDF（.pdf）与 PPT（.pptx）文件');
+  throw new Error('仅支持 Word（.docx）、PDF（.pdf）、PPT（.pptx）与 Markdown（.md）文件');
 }
 
 function extractDocumentText(filePath) {
@@ -41,10 +51,13 @@ function extractDocumentText(filePath) {
   if (stat.size === 0) throw new Error('文件内容为空');
   if (stat.size > MAX_DOCUMENT_BYTES) throw new Error('文件过大（超过 60MB），请拆分后再上传');
   const ext = path.extname(target).toLowerCase();
-  const buf = fs.readFileSync(target);
   let parsed;
   try {
-    parsed = extractByExtension(ext, buf);
+    // Markdown is read as text; the binary buffer is only needed for the
+    // archive and PDF formats.
+    parsed = (ext === '.md' || ext === '.markdown')
+      ? extractMarkdown(target)
+      : extractByExtension(ext, fs.readFileSync(target));
   } catch (err) {
     const kind = SUPPORTED_KINDS[ext];
     if (kind && /不是有效的 ZIP/.test(err.message || '')) {

@@ -76,20 +76,98 @@ function createPageFromHeading(title) {
   return { title: cleanLine(title), summary: '', content: [], notes: '', visual: '' };
 }
 
+// A Markdown table row: "| a | b |" -> "a|b". The separator row of a table
+// ("| --- | --- |") is dropped.
+function tableCells(line) {
+  const trimmed = String(line || '').trim();
+  if (!trimmed.startsWith('|')) return null;
+  const body = trimmed.replace(/^\|/, '').replace(/\|$/, '');
+  const cells = body.split('|').map((cell) => cell.trim());
+  return cells.length ? cells : null;
+}
+
+// The "| --- | --- |" row that separates the header from the body: it carries
+// no data and must not become a content row.
+function isTableSeparator(line) {
+  const cells = tableCells(line);
+  return Boolean(cells) && cells.every((cell) => /^:?-{1,}:?$/.test(cell));
+}
+
+// A two column table whose values are numbers is a chart, not a table: the
+// rows carry "label | value", which is exactly the chart syntax the layouts
+// already understand.
+function isNumericChartTable(cells) {
+  if (!Array.isArray(cells) || cells.length !== 2) return false;
+  return cells.every((cell) => /^[-~约]?\d+(?:\.\d+)?\s*(?:%|％|万|亿|元|人|次|倍|x|X)?$/.test(cell));
+}
+
 // Markdown accepted: "# 标题" = deck title, "## 标题" = page, "> 主旨：..." /
 // "> ..." = summary, "- item" / "* item" / "1. item" = bullet, "> 备注：..."
 // = speaker notes, "<!-- visual: motif -->" = motif id.
+//
+// Beyond the app's own export format it also reads the shapes a Markdown
+// deck usually comes in: a YAML front matter block, "---" between slides,
+// "# 标题" as a page title, and Markdown tables ("| a | b |"), which become
+// native table rows or chart rows.
 function fromMarkdown(text) {
-  const lines = String(text || '').replace(/^\uFEFF/, '').replace(/\r\n/g, '\n').split('\n');
+  const raw = String(text || '').replace(/^\uFEFF/, '').replace(/\r\n/g, '\n').split('\n');
+  const frontMatterEnd = raw[0] && raw[0].trim() === '---' ? raw.indexOf('---', 1) : -1;
+  const lines = frontMatterEnd >= 0 ? raw.slice(frontMatterEnd + 1) : raw;
   let deckTitle = '';
+  if (frontMatterEnd >= 0) {
+    const front = raw.slice(0, frontMatterEnd).join('\n').match(/^title:\s*(.+)$/m);
+    if (front) deckTitle = cleanLine(front[1]);
+  }
   const pages = [];
   let current = null;
-  for (const raw of lines) {
-    const line = raw.trimEnd();
+  let tableRows = null;
+
+  const closeTable = () => {
+    if (!tableRows) return;
+    const [header, ...rows] = tableRows;
+    if (!current) {
+      current = createPageFromHeading('');
+      pages.push(current);
+    }
+    if (rows.length > 0 && isNumericChartTable(rows[0])) {
+      rows.forEach((cells) => current.content.push(cells.join('|')));
+    } else {
+      current.content.push(header.join('|'));
+      rows.forEach((cells) => current.content.push(cells.join('|')));
+    }
+    tableRows = null;
+  };
+
+  for (const rawLine of lines) {
+    const line = rawLine.trimEnd();
     const trimmed = line.trim();
     if (!trimmed) continue;
+
+    if (isTableSeparator(trimmed)) continue;
+
+    const cells = tableCells(trimmed);
+    if (cells) {
+      if (!current) {
+        current = createPageFromHeading('');
+        pages.push(current);
+      }
+      tableRows = tableRows || [];
+      tableRows.push(cells);
+      continue;
+    }
+    closeTable();
+
+    if (/^---\s*$/.test(trimmed)) {
+      current = null;
+      continue;
+    }
     if (/^#\s+/.test(trimmed) && !/^##\s+/.test(trimmed)) {
-      if (!current && !deckTitle) deckTitle = cleanLine(trimmed.replace(/^#\s+/, ''));
+      const heading = cleanLine(trimmed.replace(/^#\s+/, ''));
+      if (!current && !deckTitle) deckTitle = heading;
+      else {
+        current = createPageFromHeading(heading);
+        pages.push(current);
+      }
       continue;
     }
     if (/^##\s+/.test(trimmed)) {
@@ -125,6 +203,8 @@ function fromMarkdown(text) {
       current.content.push(cleanLine(trimmed));
     }
   }
+  closeTable();
+
   const outline = pages.filter((page) => page.title || page.content.length > 0);
   if (outline.length === 0) throw new Error('Markdown 中未找到页面（需要以 "## 标题" 开头）');
   return { title: deckTitle, outline };

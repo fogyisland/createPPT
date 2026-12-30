@@ -415,7 +415,7 @@ function register(getMainWindow) {
         title: '选择参考资料',
         properties: ['openFile'],
         filters: [
-          { name: '支持的文件（Word / PDF / PPT）', extensions: ['docx', 'docm', 'pdf', 'pptx', 'pptm', 'doc', 'ppt'] },
+          { name: '支持的文件（Word / PDF / PPT / Markdown）', extensions: ['docx', 'docm', 'pdf', 'pptx', 'pptm', 'doc', 'ppt', 'md', 'markdown'] },
           { name: '所有文件', extensions: ['*'] }
         ]
       });

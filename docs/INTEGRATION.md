@@ -322,28 +322,25 @@ violin、dumbbell、stacked area、radar、gauge、funnel —— 而这些在中
 
 ---
 
-### 3.5 `markdown-it` —— 参考资料的 Markdown 通路
+### 3.5 `markdown-it` —— 参考资料的 Markdown 通路 —— **未采纳（零依赖方案已覆盖）**
 
 - **仓库** https://github.com/markdown-it/markdown-it · **许可** MIT
 - **npm** 15.3.0（2026-12-30 发布，极活跃）· **体积** 2.05 MB（1 个依赖 `mdurl`）
-- **`engines`** 未声明 → Node 18 可用 · **CJS `require()` 可用**（实跑：中英混排文档解析出 22 个 token，渲染出 `<h1>中文标题</h1>`）
+- **`engines`** 未声明 → Node 18 可用 · **CJS `require()` 可用**
 
-**为什么需要**：`document-text.js` 只收 `.docx/.docm/.pptx/.pptm/.pdf`，其它一律抛错。
-没有「粘贴 Markdown」「导入 README / 笔记」「导入 .md 版 deck」的路径。
+**原方案的理由**：`document-text.js` 只收 `.docx/.docm/.pptx/.pptm/.pdf`，没有 Markdown 通路。
 
-**集成方案（S 规模，运行时依赖，+2 MB）**
-- 新建 `src/main/markdown-import.js`：按 `---`（或 `<!-- slide -->`）切块 → markdown-it 解析 →
-  `#`/`##` → `page.title`，首个段落 → `page.summary`，列表项 → `page.content[]`，`> ` 引用 → `page.notes`
-- 结果喂进**已有的** `outline-schema.js:normalizeOutlinePlan()` → 预览 / 质检 / 构建器零改动
-- `document-text.js` 的 `SUPPORTED_KINDS` 加 `.md` / `.markdown`
-- 可选：加一个「导入 Markdown deck」按钮，**绕过 AI**（对应现有的"跳过 AI"手动骨架动作）
+**实际结论：不采纳，用零依赖的方案做到更好**
+1. **参考资料**：`.md` / `.markdown` 直接按纯文本读取（Markdown 本就是纯文本，不需要解析器）—— 0 依赖
+2. **大纲导入**：应用**已有**自研的 Markdown 解析器（`outline-io.js`，注释明确 "without any third-party Markdown parser"），
+   本次把它扩到能读常见 Markdown deck：YAML front matter（`title:` 作演示标题）、`---` 分页、
+   `# 标题` 作页标题、Markdown 表格（`| a | b |`）—— **两列且数据为数字的表转成图表行**（`标签|数值`，
+   标题里的"趋势 / 占比"会自动选折线 / 饼图），其余保留表头成为原生表格行；分隔行 `| --- | --- |` 不会被当成内容行
+3. **代价对比**：markdown-it 是 2 MB 依赖 + 一套解析语义；自研扩展是 0 依赖、0 体积增量，
+   且与应用自己的 Markdown 导出格式天然往返
 
-**风险**：极低。MIT、离线、CJS、无原生依赖。
-**设计决策**：Markdown 是直接成大纲（确定性，像 Presenton 的 `slides_markdown`）还是当参考资料喂给 AI？
-**建议两条都要**："粘贴我的 deck" 直出；"总结这份资料" 走 AI。
-
----
-
+**风险**：自研解析器只覆盖常见写法，冷门 Markdown 语法不解析 —— 对"导入一份 deck"这个场景足够；
+若将来要支持任意 Markdown 的富语法（脚注、嵌套列表、内嵌 HTML），再引 markdown-it 也不迟。
 ### 3.6 `presenton/presenton` —— 只借鉴技术，不可集成
 
 - **仓库** https://github.com/presenton/presenton · **许可** Apache-2.0 ✓ · **星数 12,501** · 2026-12-28 仍有提交
@@ -460,7 +457,7 @@ RST 那部分可选 —— 简化的「论点-证据-结论」清单能拿到 80
 | **P1** | 放开 `@antv/infographic` 全部 ~107 个模板（§3.1） | S | 0 | 0 | ✅ **已完成**（实测可用 143 个，播报 21 个代表模板） |
 | **P2** | 内容密度旋钮 `verbosity`/`tone` + 每页字数预算（§3.6） | S | 0 | 0 | ✅ **已完成**：设置项 `contentDensity`（`concise` / `standard` / `text-heavy`），创建页下拉；提示词按档注入每页条数、每条字数与整页总字数（120 / 200 / 320 字）；质检侧同一预算（`slide-qa.js` 的 `PAGE_TEXT_LIMITS`），超预算的页被标记并进入既有修复回路 |
 | **P3** | 真实文本度量（§2.3）：先试**零依赖**的离屏 Chromium `measureText`，不够再上 `fontkit`（§3.2） | M | 0~1 MB | 0~1 MB | 中文溢出是首要投诉 |
-| **P4** | Markdown 导入通路（§3.5） | S | `markdown-it` 2 MB | +2 MB | "粘贴我的 deck" |
+| **P4** | Markdown 导入通路（§3.5） | S | **0** | 0 | ✅ **已完成，且未引入 markdown-it**：应用本就自研了 Markdown 大纲解析器（`outline-io.js`，明确"不引入第三方 Markdown 解析器"），本次把它扩到能读常见 Markdown deck —— YAML front matter 的 `title:`、`---` 分页、`# 标题` 作页标题、Markdown 表格（`| a | b |`）：**两列且数据为数字的表转成图表行**（`标签|数值`，标题里的"趋势/占比"会自动选折线/饼图），其余保留表头成为原生表格行。参考资料的"上传文件"也接受 `.md` / `.markdown`（按纯文本读取，无需解析） |
 | **P5** | 叙事评审回路（§3.7，只移植提示词） | M | 0 | 0 | deck 级论证质量 |
 | **P6** | 矢量插画进 PPTX（§2.2） | M | 0 | 0 | 需同步改 `SKILL.md:51` 的 JPEG 红线 |
 | **P7** | Flexbox 排版引擎（§3.3） | M | `yoga-layout` 0.21 MB | +0.21 MB | **端到端迁一个版式族**再推广 |
