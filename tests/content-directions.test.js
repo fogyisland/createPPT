@@ -56,8 +56,13 @@ describe('content directions', () => {
     expect(options).toEqual(DIRECTIONS.map((direction) => direction.id));
   });
 
-  it('keeps the hint labels in renderer.js in sync with the catalogue', () => {
-    const renderer = fs.readFileSync(path.join(srcDir, 'renderer.js'), 'utf8');
+  it('keeps the hint labels in the renderer in sync with the catalogue', () => {
+    // The renderer is split into several classic scripts, so the constant can
+    // live in any of them.
+    const renderer = fs.readdirSync(srcDir)
+      .filter((name) => /^renderer.*\.js$/.test(name))
+      .map((name) => fs.readFileSync(path.join(srcDir, name), 'utf8'))
+      .join('\n');
     const match = renderer.match(/const DIRECTION_HINTS = \{([\s\S]*?)\};/);
     expect(match).not.toBeNull();
     const keys = Array.from(match[1].matchAll(/^\s{2}(\w+):/gm)).map((m) => m[1]);

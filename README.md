@@ -167,7 +167,15 @@ npm run lint && npm test
 │   ├── styles-slides.css      # 16:9 预览：目录 / 章节 / 声明 / 结尾 / 图文 / 指标卡
 │   ├── styles-charts.css      # 16:9 预览：图表 / 表格 / 步骤 / 对比 / 卡片
 │   ├── styles-decor.css       # 16:9 预览：海报变体 / 时间线 / 分层 / Bento / 漏斗 / 语义图示
-│   ├── renderer.js            # 渲染层逻辑（事件绑定、IPC 调用）
+│   ├── renderer.js            # 渲染层入口：日志桥接、元素引用与共享状态
+│   ├── renderer-style.js      # 配图风格选择器（17 种风格与组合）
+│   ├── renderer-settings.js   # 语言、内容方向与参考资料状态
+│   ├── renderer-models.js     # 模型服务、模型列表、主题目录与模板
+│   ├── renderer-images.js     # 配图引擎：本地 / 云端单页绘制与陈旧判定
+│   ├── renderer-image-batch.js # 配图批量：整批生成、取消、重绘与换色重绘
+│   ├── renderer-editor.js     # 大纲编辑器：回写字段、生成 PPTX、导出与草稿
+│   ├── renderer-preview.js    # 16:9 实时预览描述符与编辑器页面渲染
+│   ├── renderer-bootstrap.js  # 手动大纲与全局事件绑定
 │   ├── preview-render.js      # 把版式描述符画成 16:9 HTML（预览 / 导出共用）
 │   ├── export.html / export.css / export-render.js  # 导出渲染页（PDF / PNG）
 │   ├── vendor/                # 离线资源（Bootstrap 等）
