@@ -128,8 +128,6 @@ function describeLanguage(language, sampleText) {
 
 module.exports = {
   LANGUAGES,
-  ZH_LABELS,
-  EN_LABELS,
   normalizeLanguage,
   detectLanguage,
   resolveLanguage,

@@ -352,7 +352,10 @@ function resolveTheme(themeId, customPrimary, customOptions, mode = 'light') {
     const primary = customPrimary || (customOptions && customOptions.primary);
     base = isValidHexColor(primary) ? createCustomTheme(primary, '品牌定制', customOptions) : THEMES.corporate;
   } else {
-    base = THEMES[themeId] || THEMES.corporate;
+    // THEMES is a plain object literal: a model- or renderer-supplied id of
+    // "constructor" would resolve to Object.prototype.constructor and produce a
+    // colourless theme. Only own properties may name a theme.
+    base = Object.hasOwn(THEMES, themeId) ? THEMES[themeId] : THEMES.corporate;
   }
   return applyThemeMode(base, mode);
 }
@@ -365,7 +368,6 @@ module.exports = {
   createCustomTheme,
   sanitizePaletteOptions,
   summarizeTheme,
-  applyThemeMode,
   resolveTheme,
   colorUtils: { parseHex, mixColors, luminance, contrastRatio, pickOnColor, ensureContrast }
 };

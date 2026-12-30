@@ -5,6 +5,7 @@ const { app, BrowserWindow, ipcMain } = require('electron');
 const path = require('path');
 
 const root = path.resolve(__dirname, '..', '..');
+const { applyCsp } = require(path.join(root, 'src', 'main', 'csp.js'));
 
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -46,15 +47,22 @@ ipcMain.handle('open-external', async (event, url) => {
 });
 
 app.whenReady().then(async () => {
+  // The real app installs the content security policy before its window is
+  // created; the smoke test must do the same, otherwise a CSP regression is
+  // invisible here and the Electron security warning is the only symptom.
+  applyCsp();
   const win = new BrowserWindow({
     width: 1440,
     height: 1000,
     show: false,
-    webPreferences: { preload: path.join(root, 'preload.js'), contextIsolation: true, nodeIntegration: false }
+    // Mirrors the real main window so a sandbox or CSP regression is caught here.
+    webPreferences: { preload: path.join(root, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true }
   });
   const errors = [];
   win.webContents.on('console-message', (event, level, message) => {
-    if (level >= 2 && !/Content-Security-Policy/.test(message)) errors.push(message.slice(0, 200));
+    // A CSP violation means the page could not run part of itself, so it is a
+    // failure rather than noise to be filtered out.
+    if (level >= 2) errors.push(message.slice(0, 200));
   });
   try {
     await win.loadFile(path.join(root, 'src', 'index.html'));
@@ -64,7 +72,6 @@ app.whenReady().then(async () => {
       const card = document.querySelector('#createPanel .brief-card');
       const nudge = document.querySelector('#createPanel .star-nudge');
       const btn = document.querySelector('#createPanel .star-nudge-btn');
-      const icon = document.querySelector('#createPanel #generateIconBtn');
       const title = document.querySelector('.app-title');
       const bar = document.querySelector('.app-bar');
       const tabs = document.querySelector('.app-tabs');
@@ -90,7 +97,8 @@ app.whenReady().then(async () => {
         hasReasoningSelect: Boolean(document.getElementById('reasoningEffort')),
         reasoningValue: document.getElementById('reasoningEffort') ? document.getElementById('reasoningEffort').value : '',
         maxTokensMax: document.getElementById('maxTokens') ? document.getElementById('maxTokens').max : '',
-        hasIconExport: Boolean(icon),
+        hasBridge: typeof window.electronAPI === 'object' && window.electronAPI !== null,
+        hasPreviewModule: typeof window.SlidePreview === 'object' && window.SlidePreview !== null,
         brandOverlapsTabs: Boolean(titleRect && tabsRect && titleRect.right > tabsRect.left + 1),
         barOverflowX: bar ? bar.scrollWidth - bar.clientWidth : -1
       };
@@ -139,6 +147,47 @@ app.whenReady().then(async () => {
       };
     })()`);
 
+    // The narrow breakpoints in styles.css (860 / 720 px) have to work: a
+    // 1366x768 laptop at 150% scaling offers about 910 CSS pixels.
+    // Back to the home tab first: the workspace is hidden while About is open.
+    await win.webContents.executeJavaScript(`(() => {
+      const tab = document.querySelector('.app-tabs a[href="#createPanel"]');
+      if (tab) tab.click();
+      return true;
+    })()`);
+    await sleep(400);
+    await win.setSize(840, 620);
+    await sleep(400);
+    const narrow = await win.webContents.executeJavaScript(`(() => {
+      const workspace = document.querySelector('.workspace');
+      const panel = document.querySelector('.brief-panel');
+      const canvas = document.querySelector('.canvas-card');
+      const canvasRect = canvas ? canvas.getBoundingClientRect() : null;
+      return {
+        barOverflowX: document.querySelector('.app-bar').scrollWidth - document.querySelector('.app-bar').clientWidth,
+        workspaceOverflowX: workspace ? workspace.scrollWidth - workspace.clientWidth : -1,
+        panelOverflowX: panel ? panel.scrollWidth - panel.clientWidth : -1,
+        // In the stacked layout the canvas sits below the brief panel and is
+        // reached by scrolling, so it must keep a real height.
+        canvasHeight: canvasRect ? Math.round(canvasRect.height) : 0,
+        workspaceScrollable: Boolean(workspace && workspace.scrollHeight > workspace.clientHeight + 1)
+      };
+    })()`);
+
+    await win.setSize(720, 560);
+    await sleep(400);
+    const narrowest = await win.webContents.executeJavaScript(`(() => {
+      const bar = document.querySelector('.app-bar');
+      const workspace = document.querySelector('.workspace');
+      return {
+        barOverflowX: bar ? bar.scrollWidth - bar.clientWidth : -1,
+        workspaceOverflowX: workspace ? workspace.scrollWidth - workspace.clientWidth : -1
+      };
+    })()`);
+
+    await win.setSize(1440, 1000);
+    await sleep(300);
+
     await win.webContents.executeJavaScript(`(() => {
       const btn = document.querySelector('#aboutPanel .about-star-btn');
       if (btn) btn.click();
@@ -151,18 +200,29 @@ app.whenReady().then(async () => {
     if (!homeState.hasTemplateSelect || homeState.hasTemplateOptions < 3 || !homeState.hasTemplatePptxBtn) failures.push('template controls');
     if (!homeState.hasLanguageSelect || homeState.languageValue !== 'zh') failures.push('language select');
     if (!homeState.hasReasoningSelect || homeState.reasoningValue !== 'none') failures.push('reasoning effort select');
-    if (homeState.maxTokensMax !== '1000000') failures.push('maxTokens upper bound');
+    if (homeState.maxTokensMax !== '32000') failures.push('maxTokens upper bound');
+    if (!homeState.hasBridge) failures.push('preload bridge missing');
+    if (!homeState.hasPreviewModule) failures.push('preview module missing');
     if (!homeState.hasNudge || homeState.nudgeUrl !== 'https://github.com/fogyisland/createPPT') failures.push('home star nudge');
     if (homeState.brandOverlapsTabs || homeState.barOverflowX > 0) failures.push('header layout');
     if (!aboutState.visible || aboutState.starUrl !== 'https://github.com/fogyisland/createPPT') failures.push('about star card');
     if (aboutState.cardOverflowX > 0 || aboutState.panelOverflowX > 0) failures.push('about overflow');
     if (minWidth.brandOverlapsTabs || minWidth.barOverflowX > 0) failures.push('min width header');
+    if (narrow.barOverflowX > 0 || narrow.workspaceOverflowX > 0 || narrow.panelOverflowX > 0
+      || narrow.canvasHeight < 400 || !narrow.workspaceScrollable) {
+      failures.push(`narrow layout (840px): ${JSON.stringify(narrow)}`);
+    }
+    if (narrowest.barOverflowX > 0 || narrowest.workspaceOverflowX > 0) {
+      failures.push(`narrowest layout (720px): ${JSON.stringify(narrowest)}`);
+    }
     if (externalCalls.length < 2 || externalCalls.some((url) => url !== 'https://github.com/fogyisland/createPPT')) failures.push('external calls');
     if (errors.length > 0) failures.push(`console errors: ${errors.join(' | ')}`);
 
     console.log('HOME_STATE', JSON.stringify(homeState));
     console.log('ABOUT_STATE', JSON.stringify(aboutState));
     console.log('MIN_WIDTH', JSON.stringify(minWidth));
+    console.log('NARROW_STATE', JSON.stringify(narrow));
+    console.log('NARROWEST_STATE', JSON.stringify(narrowest));
     console.log('EXTERNAL_CALLS', JSON.stringify(externalCalls));
     if (failures.length > 0) {
       console.error('SMOKE_FAILED', failures.join('; '));

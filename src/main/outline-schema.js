@@ -4,6 +4,7 @@
 // numbers, nested point objects), so every response passes through this
 // deterministic coercion before it is treated as a valid "plan".
 const { normalizeMotif } = require('./visual-art');
+const { normalizeDiagramSpec } = require('./diagram-engine');
 
 const MAX_PAGES = 40;
 const MAX_TITLE_LENGTH = 60;
@@ -139,7 +140,13 @@ function normalizePage(raw, index, repairs) {
   if (String(rawMotif).trim() && !visual) {
     repairs.push(`${label}的视觉母题「${sanitizeText(rawMotif, 20)}」无效，已改为按内容自动匹配`);
   }
-  return { page: index + 1, title, summary, content, notes, visual };
+  const pageObj = { page: index + 1, title, summary, content, notes, visual };
+  const rawDiagram = page.diagram
+    || (page.mermaid ? { kind: 'mermaid', code: page.mermaid } : null)
+    || (page.infographic ? { kind: 'infographic', syntax: page.infographic } : null);
+  const diagram = normalizeDiagramSpec(rawDiagram);
+  if (diagram) pageObj.diagram = diagram;
+  return pageObj;
 }
 
 function pickSourceOutline(raw) {
@@ -170,10 +177,8 @@ function normalizeOutlinePlan(raw, { pages, topic } = {}) {
 
 module.exports = {
   MAX_PAGES,
-  MAX_SUMMARY_LENGTH,
   sanitizeText,
   normalizeItem,
-  pickSummary,
   normalizePage,
   normalizeOutlinePlan
 };

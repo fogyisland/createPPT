@@ -12,15 +12,31 @@ function makeOutline(count) {
   }));
 }
 
+// A deck whose second page really is a table of contents.
+function makeOutlineWithToc(count) {
+  const outline = makeOutline(count);
+  outline[1].title = '目录';
+  return outline;
+}
+
 describe('content index rules', () => {
-  it('locks cover and directory pages', () => {
-    const outline = makeOutline(4);
+  it('locks the cover and a real table of contents', () => {
+    const outline = makeOutlineWithToc(4);
     expect(ops.contentStartIndex(outline)).toBe(2);
     expect(ops.isContentIndex(outline, 0)).toBe(false);
     expect(ops.isContentIndex(outline, 1)).toBe(false);
     expect(ops.isContentIndex(outline, 2)).toBe(true);
     expect(ops.isContentIndex(outline, 3)).toBe(true);
     expect(ops.isContentIndex(outline, 4)).toBe(false);
+  });
+
+  it('keeps the second page editable when it is not a table of contents', () => {
+    // The built-in PPT Skill does not force a TOC page, so page 2 is often a
+    // normal content page and must not be locked.
+    const outline = makeOutline(4);
+    expect(ops.contentStartIndex(outline)).toBe(1);
+    expect(ops.isContentIndex(outline, 1)).toBe(true);
+    expect(ops.isContentIndex(outline, 0)).toBe(false);
   });
 
   it('treats a single-page deck as having no editable content page', () => {
@@ -63,10 +79,12 @@ describe('deletePage', () => {
   });
 
   it('rejects deleting cover or directory pages', () => {
-    const outline = makeOutline(4);
+    const outline = makeOutlineWithToc(4);
     expect(ops.deletePage({ outline, images: {} }, 0).ok).toBe(false);
     expect(ops.deletePage({ outline, images: {} }, 1).ok).toBe(false);
     expect(ops.deletePage({ outline, images: {} }, 9).ok).toBe(false);
+    // Page 2 of a deck without a table of contents is a normal content page.
+    expect(ops.deletePage({ outline: makeOutline(4), images: {} }, 1).ok).toBe(true);
   });
 });
 
@@ -85,7 +103,10 @@ describe('duplicatePage', () => {
   });
 
   it('does not duplicate locked pages', () => {
-    expect(ops.duplicatePage({ outline: makeOutline(4), images: {} }, 1).ok).toBe(false);
+    expect(ops.duplicatePage({ outline: makeOutlineWithToc(4), images: {} }, 1).ok).toBe(false);
+    expect(ops.duplicatePage({ outline: makeOutlineWithToc(4), images: {} }, 0).ok).toBe(false);
+    // Page 2 of a deck without a table of contents is a normal content page.
+    expect(ops.duplicatePage({ outline: makeOutline(4), images: {} }, 1).ok).toBe(true);
   });
 });
 
@@ -114,10 +135,16 @@ describe('movePage', () => {
   });
 
   it('blocks moving past the first content page or the end', () => {
-    const outline = makeOutline(4);
+    const outline = makeOutlineWithToc(4);
     expect(ops.movePage({ outline, images: {} }, 2, -1).ok).toBe(false);
     expect(ops.movePage({ outline, images: {} }, 3, 1).ok).toBe(false);
     expect(ops.movePage({ outline, images: {} }, 1, 1).ok).toBe(false);
+  });
+
+  it('lets page 2 move up when it is not a table of contents', () => {
+    const outline = makeOutline(4);
+    expect(ops.movePage({ outline, images: {} }, 1, -1).ok).toBe(false);
+    expect(ops.movePage({ outline, images: {} }, 2, -1).ok).toBe(true);
   });
 });
 

@@ -348,6 +348,37 @@ function drawHorizonPortal(p, rnd) {
     <g filter="url(#shadow)">${stones}</g>`;
 }
 
+// Horizon Variant 2: isometric city skyline + forward route. The cover page
+// used to be a sphere in every deck; this variant gives the cover a skyline
+// so the hero object is not always a circle.
+function drawHorizonSkyline(p, rnd) {
+  const ox = 500;
+  const oy = 700;
+  const blocks = [];
+  for (let gx = -4; gx <= 3; gx += 1) {
+    const height = between(rnd, 120, 420);
+    const hot = Math.abs(gx) === 1;
+    blocks.push({
+      depth: gx,
+      svg: isoBox(ox, oy, gx * 92, 0, -110, 62, 62, height, hot
+        ? { top: hex(p.hotLit), left: hex(p.hot), right: hex(p.hotShade) }
+        : { top: hex(p.soft), left: hex(p.primary), right: hex(p.shade) })
+    });
+  }
+  blocks.sort((a, b) => a.depth - b.depth);
+  const landmark = `<g filter="url(#shadow)">
+    ${isoBox(ox, oy, -46, -46, -110, 52, 52, 560, {
+      top: hex(p.hot), left: hex(p.lit), right: hex(p.shade)
+    })}
+  </g>`;
+  const route = `<path d="M 90 1046 C 320 966, 660 996, 912 1016" fill="none" stroke="${hex(p.hot)}" stroke-opacity="0.75" stroke-width="7" stroke-linecap="round" stroke-dasharray="26 20"/>
+    <circle cx="90" cy="1046" r="10" fill="${hex(p.hotLit)}"/>
+    <circle cx="912" cy="1016" r="10" fill="${hex(p.hotLit)}"/>`;
+  return `<g filter="url(#shadow)">${blocks.map((b) => b.svg).join('')}</g>
+    ${landmark}${route}
+    <path d="M 0 880 L 1000 880 L 1000 1200 L 0 1200 Z" fill="${hex(p.deepB)}" opacity="0.5"/>`;
+}
+
 // NEW MOTIF: Shield (安全护盾) - 3D Faceted Shield & Security Vault.
 function drawShield(p, rnd) {
   const cx = 500;
@@ -474,6 +505,7 @@ module.exports = {
   drawFlowGears,
   drawSparkPrism,
   drawHorizonPortal,
+  drawHorizonSkyline,
   drawShield,
   drawPuzzle,
   drawHourglass,

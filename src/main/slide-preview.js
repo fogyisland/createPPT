@@ -24,6 +24,9 @@ const {
 } = require('./slide-content');
 const { selectContentLayout, supportsImageLayout } = require('./slide-layouts');
 const { pickCoverVariant } = require('./slide-kit');
+const { resolveDiagram, buildDiagramShapes } = require('./diagram-engine');
+const { diagramToSvg } = require('./diagram-render');
+const { getCachedInfographicSvg } = require('./infographic-adapter');
 
 function firstItemText(content) {
   if (!Array.isArray(content) || content.length === 0) return '';
@@ -36,10 +39,13 @@ function coverMeta(topic, deckTitle) {
   return topic && topic !== deckTitle ? `${topic} · ${year}` : year;
 }
 
-function contentDescriptor(page, index, items, hasImage, sectionOrdinal, labels) {
+function contentDescriptor(page, index, items, hasImage, sectionOrdinal, labels, theme, diagramStyle) {
   const safePage = { ...page, title: String((page && page.title) || '') };
   const summary = String((page && page.summary) || '').trim();
-  const layout = selectContentLayout(safePage, items, hasImage);
+  // The page's diagram is resolved once and reused by the layout picker, the
+  // image-compatibility check and the diagram renderer.
+  const spec = resolveDiagram(safePage, items);
+  const layout = selectContentLayout(safePage, items, hasImage, spec);
   const descriptor = {
     kind: 'content',
     outlineIndex: index,
@@ -48,7 +54,7 @@ function contentDescriptor(page, index, items, hasImage, sectionOrdinal, labels)
     title: safePage.title,
     summary,
     hasImage: Boolean(hasImage),
-    imageSupported: supportsImageLayout(safePage, items)
+    imageSupported: supportsImageLayout(safePage, items, spec)
   };
   if (layout === 'section') {
     return {
@@ -56,6 +62,27 @@ function contentDescriptor(page, index, items, hasImage, sectionOrdinal, labels)
       sectionNumber: sectionNumberFromTitle(safePage.title) || sectionOrdinal,
       subtitle: summary || items[0] || '',
       items: summary ? items.slice(0, 2) : []
+    };
+  }
+  if (layout === 'diagram') {
+    if (spec && spec.kind === 'infographic') {
+      return {
+        ...descriptor,
+        imageSupported: false,
+        diagramKind: 'infographic',
+        diagramVariant: 'infographic',
+        diagramStyle,
+        diagramSvg: getCachedInfographicSvg(spec.syntax, theme, diagramStyle)
+      };
+    }
+    const result = spec ? buildDiagramShapes({ spec, theme, pageNum: index + 1, title: safePage.title, hasSummary: Boolean(summary) }) : null;
+    return {
+      ...descriptor,
+      imageSupported: false,
+      diagramKind: result ? result.kind : '',
+      diagramVariant: result ? result.variant : '',
+      diagramStyle: diagramStyle,
+      diagramSvg: result ? diagramToSvg(result, theme, { style: diagramStyle }) : ''
     };
   }
   if (layout === 'stats') return { ...descriptor, metrics: items.map(parseMetric) };
@@ -81,7 +108,7 @@ function contentDescriptor(page, index, items, hasImage, sectionOrdinal, labels)
 }
 
 function buildPreviewModel({
-  content, themeId, customPrimary, customTheme, themeMode = 'light', topic, imageIndexes = [], language
+  content, themeId, customPrimary, customTheme, themeMode = 'light', topic, imageIndexes = [], language, diagramStyle = 'clean'
 } = {}) {
   const outline = Array.isArray(content && content.outline) ? content.outline : [];
   const deckTitle = String((content && content.title) || '');
@@ -130,7 +157,7 @@ function buildPreviewModel({
     const items = normalizeItems(rawPage.content);
     const isSection = items.length <= 1 && isSectionTitle(rawPage.title);
     if (isSection) sectionOrdinal += 1;
-    slides.push(contentDescriptor(rawPage, i, items, imageSet.has(i), sectionOrdinal, labels));
+    slides.push(contentDescriptor(rawPage, i, items, imageSet.has(i), sectionOrdinal, labels, theme, diagramStyle === 'sketch' ? 'sketch' : 'clean'));
   }
 
   slides.push({

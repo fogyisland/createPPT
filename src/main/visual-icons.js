@@ -1,5 +1,7 @@
 // Curated 24x24 vector icon paths (Lucide-inspired) and semantic matcher for
 // injecting concrete, recognizable symbols into generated slide illustrations.
+const { r2 } = require('./visual-shapes');
+
 const WHITE = '#FFFFFF';
 
 const ICONS = {
@@ -82,9 +84,28 @@ const MOTIF_ICON_FALLBACK = {
   brain: 'cpu'
 };
 
-function selectIconId(page, motifId = 'spark') {
+// ASCII keywords ("ai", "kpi") must match whole words only, otherwise "ai"
+// would also fire inside "email" / "detail" / "available" and every AI-ish deck
+// would collapse onto the same CPU glyph. CJK keywords stay substring matches.
+function escapeRegExp(value) {
+  return String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function countKeyword(text, keyword) {
+  const kw = String(keyword || '').trim().toLowerCase();
+  if (!kw) return 0;
+  // eslint-disable-next-line no-control-regex
+  if (/^[\x00-\x7F]+$/.test(kw)) {
+    const pattern = new RegExp(`(?<![a-z0-9])${escapeRegExp(kw)}(?![a-z0-9])`, 'g');
+    return (text.match(pattern) || []).length;
+  }
+  return text.split(kw).length - 1;
+}
+
+function selectIconId(page, motifId = 'spark', topic = '') {
   const content = Array.isArray(page && page.content) ? page.content : [];
   const text = [
+    topic,
     page && page.title,
     page && page.summary,
     ...content.map((item) => (typeof item === 'string' ? item : item && item.text))
@@ -93,7 +114,7 @@ function selectIconId(page, motifId = 'spark') {
   let bestId = '';
   let bestScore = 0;
   for (const [id, def] of Object.entries(ICONS)) {
-    const score = def.keywords.reduce((acc, kw) => acc + text.split(kw).length - 1, 0);
+    const score = def.keywords.reduce((acc, kw) => acc + countKeyword(text, kw), 0);
     if (score > bestScore) {
       bestScore = score;
       bestId = id;
@@ -102,7 +123,9 @@ function selectIconId(page, motifId = 'spark') {
   return bestId || MOTIF_ICON_FALLBACK[motifId] || 'lightbulb';
 }
 
-function renderIconBadge(cx, cy, radius, iconId, p) {
+// `shape: 'squircle'` switches the round badge into a rounded tile so a deck
+// does not repeat the same circle on every single slide.
+function renderIconBadge(cx, cy, radius, iconId, p, options = {}) {
   const icon = ICONS[iconId] || ICONS.lightbulb;
   const scale = Math.round(((radius * 1.05) / 24) * 100) / 100;
   const tx = Math.round((cx - 12 * scale) * 100) / 100;
@@ -110,12 +133,15 @@ function renderIconBadge(cx, cy, radius, iconId, p) {
   const stroke = p && p.isLightBg ? `#${String(p.frameInk || '1A2230').replace(/^#/, '')}` : WHITE;
   const fill = p && p.isLightBg ? WHITE : `#${String(p.deepA || '0B1220').replace(/^#/, '')}`;
   const ring = p ? `#${String(p.hot || p.primary).replace(/^#/, '')}` : WHITE;
+  const frame = options.shape === 'squircle'
+    ? `<rect x="${r2(cx - radius)}" y="${r2(cy - radius)}" width="${r2(radius * 2)}" height="${r2(radius * 2)}" rx="${r2(radius * 0.42)}" fill="${fill}" fill-opacity="0.78" stroke="${ring}" stroke-opacity="0.88" stroke-width="2.5"/>`
+    : `<circle cx="${cx}" cy="${cy}" r="${radius}" fill="${fill}" fill-opacity="0.78" stroke="${ring}" stroke-opacity="0.88" stroke-width="2.5"/>`;
   return `<g filter="url(#shadow)">
-    <circle cx="${cx}" cy="${cy}" r="${radius}" fill="${fill}" fill-opacity="0.78" stroke="${ring}" stroke-opacity="0.88" stroke-width="2.5"/>
+    ${frame}
     <g transform="translate(${tx} ${ty}) scale(${scale})" fill="none" stroke="${stroke}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
       ${icon.paths}
     </g>
   </g>`;
 }
 
-module.exports = { ICONS, selectIconId, renderIconBadge };
+module.exports = { ICONS, selectIconId, renderIconBadge, countKeyword };

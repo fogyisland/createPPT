@@ -1,0 +1,466 @@
+/* The outline editor on the right of the create view: the page list, the
+per-page fields and the live preview hosts. */
+
+
+/* ============= Canvas / editor ============= */
+.workspace-panel {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+}
+
+.canvas-card {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.canvas-head {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 17px 22px;
+  border-bottom: 1px solid var(--line);
+}
+
+.canvas-head h2 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.canvas-head p {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.canvas-badge {
+  flex-shrink: 0;
+  padding: 5px 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface-muted);
+  color: var(--ink-soft);
+  font-family: var(--font-num);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+
+.preview-area {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: linear-gradient(180deg, #FAFBFC 0%, #F3F5F8 100%);
+}
+
+.preview-placeholder {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 32px;
+  text-align: center;
+}
+
+.empty-slide {
+  width: min(280px, 62%);
+  aspect-ratio: 16 / 9;
+  display: flex;
+  margin-bottom: 24px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: #FFFFFF;
+  box-shadow: 0 24px 50px -30px rgba(20, 30, 45, 0.45);
+}
+
+.empty-slide-panel {
+  width: 34%;
+  background: linear-gradient(160deg, var(--accent), var(--accent-strong));
+  transition: background 0.25s ease;
+}
+
+.empty-slide-copy {
+  flex: 1;
+  padding: 18px 16px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 9px;
+}
+
+.empty-line {
+  display: block;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--line);
+}
+
+.empty-line-title {
+  height: 10px;
+  width: 55%;
+  background: var(--ink);
+  opacity: 0.75;
+  margin-bottom: 3px;
+}
+
+.empty-line.w-85 { width: 85%; }
+.empty-line.w-65 { width: 65%; }
+.empty-line.w-45 { width: 45%; }
+
+.preview-placeholder h3 {
+  margin: 0 0 8px;
+  font-size: 17px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.preview-placeholder p {
+  margin: 0;
+  max-width: 380px;
+  font-size: 13px;
+  line-height: 1.7;
+  color: var(--muted);
+}
+
+.editor-container {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 18px 22px 20px;
+}
+
+.editor-header {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+  /* The five editor actions must stay reachable in a narrow window. */
+  flex-wrap: wrap;
+}
+
+.editor-heading {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.editor-kicker {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.editor-title {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.editor-actions {
+  flex-shrink: 0;
+  display: flex;
+  gap: 8px;
+  /* Without wrapping the row is clipped by .canvas-card and the last button
+     ("生成 PPT") becomes unreachable in a narrow window. */
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.editor-actions .btn {
+  border-radius: 9px;
+  font-size: 12.5px;
+  font-weight: 600;
+  padding: 7px 13px;
+}
+
+.editor-actions .btn-outline-primary {
+  color: var(--ink);
+  border-color: var(--line-strong);
+  background: #FFFFFF;
+}
+
+.editor-actions .btn-outline-primary:hover {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--ink);
+}
+
+.editor-actions .btn-success {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: #FFFFFF;
+}
+
+.editor-actions .btn-success:hover {
+  background: #2B3847;
+  border-color: #2B3847;
+  color: #FFFFFF;
+}
+
+.editor-subbar {
+  flex-shrink: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: -6px 0 12px;
+}
+
+.editor-subbar .btn {
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 5px 11px;
+}
+
+.editor-subbar .draft-hint {
+  margin-left: auto;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.pages-editor {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+  gap: 14px;
+  align-content: start;
+  padding-right: 4px;
+}
+
+.page-editor-item {
+  min-width: 0;
+}
+
+.page-preview-card {
+  background: #FFFFFF;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  overflow: hidden;
+  box-shadow: 0 1px 2px rgba(20, 30, 45, 0.03);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.page-preview-card:hover {
+  border-color: var(--line-strong);
+  box-shadow: 0 12px 26px -22px rgba(20, 30, 45, 0.4);
+}
+
+.page-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--line);
+  background: linear-gradient(90deg, var(--accent-soft), transparent 75%);
+}
+
+.page-header-side {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.page-ops {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.page-op {
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #FFFFFF;
+  color: var(--ink-soft);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.2;
+  padding: 3px 6px;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.page-op:hover:not(:disabled) {
+  background: var(--surface-muted);
+  border-color: var(--line-strong);
+  color: var(--ink);
+}
+
+.page-op:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.page-op-danger:hover:not(:disabled) {
+  border-color: #E5A3A3;
+  background: #FDF1F1;
+  color: #B42318;
+}
+
+.image-label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 2px 0 4px;
+}
+
+.image-label-row label {
+  margin: 0;
+}
+
+.page-body .btn-xs,
+.editor-subbar .btn-xs {
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 8px;
+}
+
+.draft-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 14px 18px 0;
+  padding: 10px 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+  background: #FFFFFF;
+  box-shadow: 0 8px 20px -18px rgba(20, 30, 45, 0.45);
+}
+
+.draft-banner-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.draft-banner-text strong {
+  font-size: 12.5px;
+  color: var(--ink);
+}
+
+.draft-banner-text span {
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.draft-banner-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.draft-banner-actions .btn {
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 5px 12px;
+}
+
+.page-index {
+  font-family: var(--font-num);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--accent-strong);
+}
+
+.page-num {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--ink-soft);
+}
+
+.page-body {
+  padding: 12px 14px 14px;
+}
+
+.page-body label {
+  display: block;
+  margin: 0 0 4px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.page-body .form-control {
+  margin-bottom: 10px;
+  padding: 7px 10px;
+  font-size: 12.5px;
+  border-radius: 8px;
+}
+
+.page-body textarea.form-control {
+  min-height: 70px;
+  resize: vertical;
+  line-height: 1.55;
+}
+
+.page-image-container {
+  height: 96px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  border: 1px dashed var(--line-strong);
+  border-radius: 10px;
+  background: var(--surface-muted);
+}
+
+.page-image-container .placeholder-text {
+  padding: 0 12px;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--muted);
+  text-align: center;
+}
+
+.page-image-container img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.image-stale-tag {
+  flex: 1;
+  min-width: 0;
+  font-size: 11px;
+  line-height: 1.4;
+  color: #8A4B00;
+  background: #FFF4E0;
+  border: 1px solid #F2C078;
+  border-radius: 6px;
+  padding: 1px 6px;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

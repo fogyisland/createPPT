@@ -8,6 +8,11 @@ const { buildTocEntries, buildFallbackNotes, isClosingTitle, isTocPage } = requi
 const { getDeckLabels } = require('./deck-labels');
 const { auditOutline } = require('./slide-qa');
 const { applyMorphToPptxBuffer } = require('./pptx-morph');
+const { preloadMermaidDiagrams } = require('./mermaid-adapter');
+const { preloadInfographics, getCachedInfographicSvg } = require('./infographic-adapter');
+const { renderCustomSvg } = require('./visual-renderer');
+const { resolveDiagram } = require('./diagram-engine');
+const { normalizeItems } = require('./slide-content');
 
 const IMAGE_TIMEOUT_MS = 15000;
 const MIME_BY_EXT = {
@@ -36,8 +41,8 @@ async function fetchImageBuffer(url) {
   }
 }
 
-function readLocalImage(filePath) {
-  const buffer = fs.readFileSync(filePath);
+async function readLocalImage(filePath) {
+  const buffer = await fs.promises.readFile(filePath);
   if (buffer.length === 0) throw new Error('empty image file');
   const contentType = MIME_BY_EXT[path.extname(filePath).toLowerCase()] || 'image/png';
   return { buffer, contentType };
@@ -58,7 +63,7 @@ async function loadSlideImage(source) {
     const payload = await fetchImageBuffer(source);
     return withDimensions(toDataUri(payload), payload.buffer);
   }
-  const payload = readLocalImage(source);
+  const payload = await readLocalImage(source);
   return withDimensions(toDataUri(payload), payload.buffer);
 }
 
@@ -94,22 +99,40 @@ function buildCoverMeta(topic, deckTitle) {
   return context ? `${context} · ${year}` : year;
 }
 
+// Images are fetched over the network, so they are loaded concurrently instead
+// of one after another: a 20 page deck used to pay 20 sequential round trips
+// (up to 15s each). The concurrency is capped so a large deck cannot open an
+// unbounded number of sockets at once.
+const IMAGE_LOAD_CONCURRENCY = 6;
+
 async function loadImagesByPage(outline, images, startIndex, warnings) {
-  const loaded = new Map();
+  const targets = [];
   for (let i = startIndex; i < outline.length; i++) {
     const source = images && images[i] ? images[i] : null;
-    if (!source) continue;
-    try {
-      loaded.set(i, await loadSlideImage(source));
-    } catch (err) {
-      warnings.push(`第 ${i + 1} 页图片加载失败: ${err.message || err}`);
-    }
+    if (source) targets.push({ index: i, source });
   }
+  const loaded = new Map();
+  let cursor = 0;
+  const worker = async () => {
+    while (cursor < targets.length) {
+      const { index, source } = targets[cursor];
+      cursor += 1;
+      try {
+        loaded.set(index, await loadSlideImage(source));
+      } catch (err) {
+        warnings.push(`第 ${index + 1} 页图片加载失败: ${err.message || err}`);
+      }
+    }
+  };
+  const workerCount = Math.min(IMAGE_LOAD_CONCURRENCY, targets.length);
+  const workers = [];
+  for (let i = 0; i < workerCount; i += 1) workers.push(worker());
+  await Promise.all(workers);
   return loaded;
 }
 
 async function buildPPT({
-  content, themeId, customPrimary, customTheme, themeMode = 'light', images, topic, language, morph = true, saveDialog, sendProgress
+  content, themeId, customPrimary, customTheme, themeMode = 'light', images, topic, language, diagramStyle = 'clean', morph = true, saveDialog, sendProgress
 }) {
   const warnings = [];
   const outline = Array.isArray(content && content.outline) ? content.outline : [];
@@ -124,6 +147,38 @@ async function buildPPT({
     labels
   };
   warnings.push(...auditOutline(outline));
+  await preloadMermaidDiagrams(content);
+  await preloadInfographics(content, theme, diagramStyle);
+
+  const diagramImages = new Map();
+  // Every infographic page needs a Chromium round trip to rasterise, so the
+  // pages are rasterised concurrently instead of one after another.
+  const infographicJobs = [];
+  for (let i = 0; i < outline.length; i += 1) {
+    const page = outline[i];
+    const spec = resolveDiagram(page, normalizeItems(page && page.content));
+    if (spec && spec.kind === 'infographic') {
+      const svg = getCachedInfographicSvg(spec.syntax, theme, diagramStyle);
+      if (svg) {
+        infographicJobs.push((async () => {
+          let dataUrl = '';
+          if (process.versions && process.versions.electron) {
+            try {
+              const raster = await renderCustomSvg({ svg, backgroundColor: theme.bg, width: 1290, height: 495 });
+              dataUrl = raster.dataUrl;
+            } catch (err) {
+              // Falling back to the vector SVG keeps the slide usable; the
+              // reason travels back to the user with the other warnings.
+              warnings.push(`第 ${i + 1} 页信息图栅格化失败，已改用矢量图：${err.message || err}`);
+              dataUrl = '';
+            }
+          }
+          diagramImages.set(i, dataUrl || `data:image/svg+xml;base64,${Buffer.from(svg, 'utf8').toString('base64')}`);
+        })());
+      }
+    }
+  }
+  await Promise.all(infographicJobs);
 
   sendProgress(5, '正在创建 PPT...');
 
@@ -177,7 +232,9 @@ async function buildPPT({
       footerText: topic || deckTitle,
       imageData: image ? image.dataUri : null,
       imageWidth: image ? image.width : 0,
-      imageHeight: image ? image.height : 0
+      imageHeight: image ? image.height : 0,
+      diagramStyle: diagramStyle === 'sketch' ? 'sketch' : 'clean',
+      diagramImage: diagramImages.get(i) || null
     });
     attachNotes(slide, outline[i], 'content', labels);
   }

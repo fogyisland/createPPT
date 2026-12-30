@@ -1,4 +1,4 @@
-﻿// Slide design system: one grid, one type scale, one token set. Layout variants
+// Slide design system: one grid, one type scale, one token set. Layout variants
 // are picked from each page's content shape so decks get rhythm without setup.
 const {
   SLIDE_W, SLIDE_H, MARGIN_X, CONTENT_W, FONT, FONT_NUM, FONT_QUOTE, CARD_SHADOW,
@@ -17,8 +17,15 @@ const {
 const {
   renderTimeline, renderLayerStack, renderBento, renderFunnel
 } = require('./slide-layouts-semantic');
+const { resolveDiagram, buildDiagramShapes, diagramArea } = require('./diagram-engine');
+const { drawDiagramPptx } = require('./diagram-render');
 
-function selectContentLayout(page, items, hasImage) {
+// `diagramSpec` may be passed in when the caller already resolved the page's
+// diagram. resolveDiagram() scans the title and summary with a dozen regexes,
+// so resolving it once per page instead of up to five times keeps a preview
+// rebuild proportional to the deck instead of to the deck squared.
+function selectContentLayout(page, items, hasImage, diagramSpec) {
+  const spec = diagramSpec === undefined ? resolveDiagram(page, items) : diagramSpec;
   // Chapter dividers always keep their dedicated transition layout; structured
   // data pages (metrics / charts / tables / steps / compare / semantic shapes)
   // keep their data layout even when an illustration exists, so an image never
@@ -33,12 +40,14 @@ function selectContentLayout(page, items, hasImage) {
     return 'chart';
   }
   if (parseTable(items)) return 'table';
+  if (page && page.diagram && spec) return 'diagram';
   if (parseSteps(items)) return 'steps';
   if (parseTimeline(items)) return 'timeline_horizontal';
   if (parseLayerStack(page, items)) return 'layer_stack';
   if (parseBento(items)) return 'bento_asymmetric';
   if (parseCompare(page, items)) return 'compare';
   if (hasImage) return 'image';
+  if (spec) return 'diagram';
   if (items.length === 1 && items[0].length >= 12) return 'statement';
   if (items.length >= 2 && items.length <= 3 && items.every((t) => t.length >= 4 && t.length <= 34)) return 'cards';
   return 'bullets';
@@ -49,10 +58,11 @@ function selectContentLayout(page, items, hasImage) {
 // them instead of spending cloud tokens on unused art.
 const IMAGE_COMPATIBLE_LAYOUTS = new Set(['statement', 'cards', 'bullets']);
 
-function supportsImageLayout(page, items) {
+// `diagramSpec` is the page's already-resolved diagram, if the caller has one.
+function supportsImageLayout(page, items, diagramSpec) {
   const safePage = page && typeof page === 'object' ? page : {};
   const list = Array.isArray(items) ? items : normalizeItems(safePage.content);
-  return IMAGE_COMPATIBLE_LAYOUTS.has(selectContentLayout(safePage, list, false));
+  return IMAGE_COMPATIBLE_LAYOUTS.has(selectContentLayout(safePage, list, false, diagramSpec));
 }
 
 function cardLine(theme, width = 0.75) {
@@ -636,6 +646,32 @@ function renderImage(pptx, theme, page, items, ctx) {
     : renderImageBleed(pptx, theme, page, items, ctx);
 }
 
+// ============= Semantic diagram =============
+
+// Drawn from a neutral shape list (diagram-engine) as native, editable shapes;
+// the live preview paints the very same list as SVG.
+function renderDiagram(pptx, theme, page, items, ctx, diagramSpec) {
+  const spec = diagramSpec === undefined ? resolveDiagram(page, items) : diagramSpec;
+  const hasSummary = Boolean(String(page.summary || '').trim());
+  if (spec && spec.kind === 'infographic' && ctx.diagramImage) {
+    const slide = newSlide(pptx, theme);
+    addHeader(slide, pptx, theme, { title: page.title, eyebrow: ctx.eyebrow, summary: page.summary });
+    const area = diagramArea(hasSummary);
+    slide.addImage({ data: ctx.diagramImage, x: area.x, y: area.y, w: area.w, h: area.h, sizing: { type: 'contain', w: area.w, h: area.h } });
+    addFooter(slide, pptx, theme, ctx);
+    return slide;
+  }
+  const result = spec ? buildDiagramShapes({
+    spec, theme, pageNum: ctx.pageNum, title: page.title, hasSummary
+  }) : null;
+  if (!result) return renderBullets(pptx, theme, page, items, ctx);
+  const slide = newSlide(pptx, theme);
+  addHeader(slide, pptx, theme, { title: page.title, eyebrow: ctx.eyebrow, summary: page.summary });
+  drawDiagramPptx(slide, pptx, result, theme, { style: ctx.diagramStyle });
+  addFooter(slide, pptx, theme, ctx);
+  return slide;
+}
+
 // ============= Closing =============
 
 function renderClosing(pptx, theme, { title, subtitle, pageNum, total, footerText }) {
@@ -669,7 +705,10 @@ function renderClosing(pptx, theme, { title, subtitle, pageNum, total, footerTex
 function renderContentSlide(pptx, theme, page, ctx) {
   const items = normalizeItems(page.content);
   const safePage = { ...page, title: page.title || '' };
-  const layout = selectContentLayout(safePage, items, Boolean(ctx.imageData));
+  // Resolve the page's diagram once: the dispatcher, the image-compatibility
+  // check and the diagram renderer all need the same answer.
+  const diagramSpec = resolveDiagram(safePage, items);
+  const layout = selectContentLayout(safePage, items, Boolean(ctx.imageData), diagramSpec);
 
   switch (layout) {
     case 'image':
@@ -696,6 +735,8 @@ function renderContentSlide(pptx, theme, page, ctx) {
       return renderLayerStack(pptx, theme, safePage, parseLayerStack(safePage, items), ctx);
     case 'bento_asymmetric':
       return renderBento(pptx, theme, safePage, parseBento(items), ctx);
+    case 'diagram':
+      return renderDiagram(pptx, theme, safePage, items, ctx, diagramSpec);
     case 'section':
       return renderSection(pptx, theme, safePage, items, ctx);
     case 'statement':

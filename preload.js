@@ -8,6 +8,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   recommendTheme: (params) => ipcRenderer.invoke('recommend-theme', params),
   applyCustomTheme: (hex) => ipcRenderer.invoke('apply-custom-theme', hex),
   renderVisual: (params) => ipcRenderer.invoke('render-visual', params),
+  resolveDeckStyles: (params) => ipcRenderer.invoke('resolve-deck-styles', params),
   generatePPTWithImages: (params) => ipcRenderer.invoke('generate-ppt-with-images', params),
   exportDeck: (params) => ipcRenderer.invoke('export-deck', params),
   generateImage: (params) => ipcRenderer.invoke('generate-image', params),
@@ -20,6 +21,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   saveDraft: (draft) => ipcRenderer.invoke('save-draft', draft),
   loadDraft: () => ipcRenderer.invoke('load-draft'),
   clearDraft: () => ipcRenderer.invoke('clear-draft'),
+  saveDraftImage: (dataUrl) => ipcRenderer.invoke('save-draft-image', dataUrl),
+  readDraftImage: (name) => ipcRenderer.invoke('read-draft-image', name),
   exportOutline: (params) => ipcRenderer.invoke('export-outline', params),
   importOutline: () => ipcRenderer.invoke('import-outline'),
   openFolder: (filePath) => ipcRenderer.invoke('open-folder', filePath),
@@ -29,5 +32,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   selectOutputDir: () => ipcRenderer.invoke('select-output-dir'),
   onProgress: (callback) => {
     ipcRenderer.on('ppt-progress', (event, data) => callback(data));
-  }
+  },
+  // A packaged build has no developer tools, so the renderer forwards its
+  // diagnostics into the main process log file.
+  reportLog: (level, message) => ipcRenderer.invoke('report-log', level, message)
 });

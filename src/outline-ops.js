@@ -1,21 +1,29 @@
 // Pure outline editing operations shared by the renderer (via window.OutlineOps)
 // and the unit tests (via module.exports). Every operation takes a snapshot
 // { outline, images } and returns a new snapshot plus focusIndex; inputs are
-// never mutated. Cover (index 0) and the auto-generated table of contents
-// (index 1 when the deck has at least two pages) are locked.
+// never mutated. The cover (index 0) is always locked; the second page is
+// locked only when it really is the table of contents (the built-in PPT Skill
+// does not force a TOC page, so page 2 is often a normal content page).
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) {
-    module.exports = factory();
+    module.exports = factory(require('./toc-rules.js'));
   } else {
-    root.OutlineOps = factory();
+    root.OutlineOps = factory(root.TocRules);
   }
-})(typeof self !== 'undefined' ? self : this, function () {
+})(typeof self !== 'undefined' ? self : this, function (tocRules) {
   const MAX_PAGES = 40;
-  const LOCKED_PAGES = 2;
+  const isTocPage = tocRules && typeof tocRules.isTocPage === 'function'
+    ? tocRules.isTocPage
+    : function (page, index, outlineLength) {
+      if (index !== 1 || Number(outlineLength) <= 1) return false;
+      const title = String((page && page.title) || '').trim();
+      return /^(?:目录|议程|contents|agenda|table\s+of\s+contents)$/i.test(title);
+    };
 
   function contentStartIndex(outline) {
     const list = Array.isArray(outline) ? outline : [];
-    return list.length > 1 ? LOCKED_PAGES : list.length;
+    if (list.length <= 1) return list.length;
+    return isTocPage(list[1], 1, list.length) ? 2 : 1;
   }
 
   function isContentIndex(outline, index) {
@@ -142,7 +150,6 @@
 
   return {
     MAX_PAGES,
-    LOCKED_PAGES,
     contentStartIndex,
     isContentIndex,
     createBlankPage,

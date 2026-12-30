@@ -38,7 +38,8 @@
 | | 大纲增删改 | 新增页、删除页、上移 / 下移、复制页（封面与目录锁定为不可移动 / 删除） |
 | | 草稿自动保存 | 编辑过程自动写入本地 `draft.json`，重启应用后可恢复 |
 | | 大纲导入导出 | 大纲以 JSON / Markdown 导入导出 |
-| 配图 | 本地生图（默认） | 内置 10 个编辑级矢量插画母题，Electron 自带 Chromium 离屏 `capturePage` 输出 JPEG，完全离线、无需生图 API 与密钥；画布固定 5:6 竖版，与所有插画框同比例，导出不会被裁切；切换主题自动按新配色重绘本地配图，单页重绘自动避开相邻页已用母题 |
+| 配图 | 本地生图（默认） | 内置 14 个编辑级矢量插画母题，Electron 自带 Chromium 离屏 `capturePage` 输出 JPEG，完全离线、无需生图 API 与密钥；画布固定 5:6 竖版，与所有插画框同比例，导出不会被裁切；切换主题自动按新配色重绘本地配图，单页重绘自动避开相邻页已用母题 |
+| | 跨页多样性 | 母题按页面文案（无文案页按 PPT 主题）自动匹配；相邻页不共用母题、不共用构图版式（居中 / 左置 / 右置 / 下沉轮转）；整套演示锁定一个渲染家族（主风格 + 点缀风格），保证「一套 PPT 一个视觉语言」；页面里的数字会直接画成柱状 / 条形插画，图内不重复正文文字；封面与目录页为海报式氛围构图；图标徽章位置与形状随版式变化；封面除球体外还有天际线变体 |
 | | 云端 AI 生图 | 调用支持 OpenAI `images/generations` 的生图服务，可与模型服务共用或独立配置；竖版画幅参数自动降级、瞬时错误重试、3 路并发；返回的远程图片下载并转存为本地 JPEG（居中裁到 5:6 统一画幅，主体不被裁掉）；401 / 403 / 400 / 422 立即中止整批 |
 | | 配图管理 | 仅「图文 / 卡片 / 要点 / 封底类」页面生成配图，指标 / 图表 / 表格 / 流程 / 对比 / 时间线 / 分层 / 漏斗 / 多维要点 / 章节页自动保留数据版式；文案或主题变化后标记「已过期」，「补齐缺图」只补未配图页面 |
 | 导出 | PowerPoint | PptxGenJS 原生生成，16 种内容自适应版式（含条形 / 折线 / 饼图 / 漏斗金字塔 / 时间线 / 分层架构 / 非对称 Bento / 原生表格）+ 封面 3 变体 + 配色令牌 + 演讲备注 |
@@ -84,12 +85,15 @@ npm run lint && npm test
 
 ## 界面截图
 
-> 截图目录：`docs/screenshots/`（欢迎通过 PR 补充真实界面截图）
->
-> - `home.png`：创建演示文稿（主题、内容方向、主题配色、页数）
-> - `editor.png`：大纲与编辑（16:9 实时预览）
-> - `settings.png`：模型服务与配图方式
-> - `about.png`：关于页
+> 由 `npx electron scripts/capture-screenshots.cjs` 从真实运行的应用生成，改动界面后重新执行即可刷新。
+
+| 创建演示文稿 | 大纲与编辑（16:9 实时预览） |
+| --- | --- |
+| ![创建演示文稿](docs/screenshots/home.png) | ![大纲与编辑](docs/screenshots/editor.png) |
+
+| 设置 | 关于 |
+| --- | --- |
+| ![设置](docs/screenshots/settings.png) | ![关于](docs/screenshots/about.png) |
 
 ## 使用流程
 
@@ -154,7 +158,15 @@ npm run lint && npm test
 ├── src/
 │   ├── index.html             # 主界面（创建 / 设置 / 关于）
 │   ├── splash.html            # 启动 Splash 画面
-│   ├── styles.css             # 界面与 16:9 预览样式（container query 单位）
+│   ├── styles.css             # 基础层：重置、设计变量、应用外壳与共享面板
+│   ├── styles-brief.css       # 左侧创建面板（主题 / 模板 / 方向 / 配色）
+│   ├── styles-editor.css      # 右侧大纲编辑器与实时预览容器
+│   ├── styles-settings.css    # 设置页与参考资料上传
+│   ├── styles-about.css       # Star 提示、关于页、状态栏与响应式断点
+│   ├── styles-preview.css     # 16:9 预览：外壳与封面
+│   ├── styles-slides.css      # 16:9 预览：目录 / 章节 / 声明 / 结尾 / 图文 / 指标卡
+│   ├── styles-charts.css      # 16:9 预览：图表 / 表格 / 步骤 / 对比 / 卡片
+│   ├── styles-decor.css       # 16:9 预览：海报变体 / 时间线 / 分层 / Bento / 漏斗 / 语义图示
 │   ├── renderer.js            # 渲染层逻辑（事件绑定、IPC 调用）
 │   ├── preview-render.js      # 把版式描述符画成 16:9 HTML（预览 / 导出共用）
 │   ├── export.html / export.css / export-render.js  # 导出渲染页（PDF / PNG）
@@ -175,7 +187,10 @@ npm run lint && npm test
 │       ├── themes.js          # 19 套主题、品牌调色板与对比度令牌派生
 │       ├── templates.js       # 6 套场景模板 + .pptx 主题提取
 │       ├── theme-guide.js     # 提示词用的主题说明
-│       ├── visual-art.js      # 10 个本地矢量插画母题
+│       ├── visual-art.js      # 本地矢量插画引擎入口：选母题 / 选风格 / 组装 SVG
+│       ├── visual-tokens.js   # 画布尺寸、母题与风格目录、哈希与文本工具
+│       ├── visual-styles.js   # 风格选择与调色板
+│       ├── visual-drawers.js  # 背景、边框与 12 个母题绘制器
 │       ├── visual-renderer.js # 隐藏窗口 capturePage 输出 JPEG
 │       ├── export-service.js  # 隐藏窗口导出 PDF / PNG
 │       ├── ppt-builder.js     # PptxGenJS 封装
@@ -211,6 +226,7 @@ npx electron scripts/smoke/ui-smoke.cjs       # 界面、品牌、模板与语�
 npx electron scripts/smoke/editor-smoke.cjs   # 草稿恢复、大纲增删 / 导入导出、单页重绘与取消
 npx electron scripts/smoke/visual-smoke.cjs   # 本地配图母题全量渲染目检
 npx electron scripts/smoke/export-smoke.cjs   # PDF / PNG 真实导出（校验文件头、页数与体积）
+npx electron scripts/capture-screenshots.cjs  # 重新生成 docs/screenshots/ 下的 README 界面截图
 ```
 
 - CI：`.github/workflows/ci.yml` 在 push / PR 时执行 `npm ci`、`npm run lint`、`npm test`。
@@ -244,17 +260,18 @@ npm run build:linux  # Linux AppImage + deb（建议在 Linux 上执行）
 ### 构建部署目录
 
 ```bash
-python scripts/copy-to-up.py
+python scripts/copy-to-up.py          # 质量门禁 + 同步 Up/
+python scripts/copy-to-up.py --build  # 先重建安装包，再门禁 + 同步 Up/
 ```
 
-脚本先在本机执行质量门禁（`npm run lint`、`npm test`），全部通过后才清空并重建 `Up/`，仅复制运行时文件（`main.js`、`preload.js`、`src/`、`build/`、`package.json`、`package-lock.json`、`README.md`、`LICENSE`）。`Up/` 为生成物，已加入 `.gitignore` 与 ESLint 忽略列表。
+脚本先在本机执行质量门禁（`npm run lint`、`npm test`），全部通过后才清空并重建 `Up/`，复制运行时文件（`main.js`、`preload.js`、`src/`、`build/`、`package.json`、`package-lock.json`、`README.md`、`LICENSE`），并把 `dist/` 里已构建的安装包（Portable / Setup）一并复制进 `Up/`。若安装包比源码旧，会在结束时打印 `[warn]` 提醒先执行 `npm run build:ppt`；加 `--build` 可让脚本自动重建安装包后再同步，保证 `Up/` 里的 exe 含最新改动。`Up/` 为生成物，已加入 `.gitignore` 与 ESLint 忽略列表。
 
 `Up/` 可直接作为绿色包启动：打包脚本会自动生成 `Up/run.cmd`（Windows）与 `Up/run.sh`（macOS / Linux），按 `Up/node_modules` → 上级项目 `node_modules` → 全局 `electron` 的顺序查找 Electron 并启动 `Up/`，无需在 `Up/` 内执行 `npm install` 或 build。
 
 ## 已知限制
 
 - 云端 AI 生图要求网关提供 OpenAI `images/generations` 接口；对话类网关无法生图，请使用本地生图。
-- 本地生图仅支持内置 10 个矢量母题，新增母题需在 `src/main/visual-art.js` 扩展。
+- 本地生图仅支持内置 14 个矢量母题，新增母题需在 `src/main/visual-art.js` 扩展。
 - 参考资料仅解析纯文本（不解析图片 OCR、不做版式还原），且只注入前 12000 字。
 - `safeStorage` 在无系统密钥环的环境会回退为明文存储（设置面板无感）。
 - 暂不支持公司 `.pptx` 模板的无损替换（仅做主题色 / 字体提取）；暂不做截图 + 视觉模型的溢出检测。
@@ -269,6 +286,12 @@ python scripts/copy-to-up.py
 - [x] 编辑闭环：大纲增删 / 排序 / 复制、草稿自动保存与恢复、单页重绘配图与生成取消、大纲 JSON / Markdown 导入导出
 - [x] 拉开差距：6 套行业模板与 `.pptx` 主题提取、折线 / 饼图 / 原生表格、内容语言选择、发布工程（单实例锁、窗口状态记忆、文件日志、自动更新、Windows NSIS + Portable exe、macOS / Linux 打包配置）
 - [x] 语义版式与体验升级：时间线 / 分层架构 / 非对称 Bento / 漏斗金字塔、封面 3 变体、图文 bleed 破框、启动 Splash 画面
+
+## 打赏
+
+如果这个项目对你有帮助，欢迎 Star 支持一下 ⭐，也欢迎下方收款码请作者喝杯咖啡：
+
+<img src="src/assets/receiveMark.jpg" alt="打赏收款码" width="220">
 
 ## 许可
 

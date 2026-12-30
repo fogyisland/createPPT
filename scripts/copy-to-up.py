@@ -10,6 +10,7 @@ test can never produce a fresh Up/ bundle.
 
 from __future__ import annotations
 
+import json
 import shutil
 import subprocess
 import sys
@@ -18,6 +19,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 UP_DIR = ROOT / "Up"
+DIST_DIR = ROOT / "dist"
 
 # Runtime files copied into the deploy bundle (tests and tooling stay local).
 INCLUDE_FILES = [
@@ -28,9 +30,35 @@ INCLUDE_FILES = [
     "README.md",
     "LICENSE",
 ]
-INCLUDE_DIRS = ["src", "build"]
+INCLUDE_DIRS = ["src", "build", "docs"]
 EXCLUDE_NAMES = {"__pycache__", ".DS_Store", "Thumbs.db"}
 EXCLUDE_SUFFIXES = {".pyc", ".pyo", ".log"}
+
+
+def package_version() -> str:
+    """The version the installers in dist/ are built for."""
+    try:
+        manifest = json.loads((ROOT / "package.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise RuntimeError(f"无法读取 package.json: {exc}") from exc
+    version = str(manifest.get("version") or "").strip()
+    if not version:
+        raise RuntimeError("package.json 缺少 version")
+    return version
+
+
+def installer_names() -> list[str]:
+    """Built installers that must live in the deploy bundle next to the sources.
+
+    The names carry the version, so they are derived from package.json instead
+    of being hard coded: a version bump would otherwise silently drop the
+    installers from the bundle.
+    """
+    version = package_version()
+    return [
+        f"Booming-AI-PPT-{version}-Portable.exe",
+        f"Booming-AI-PPT-{version}-Setup.exe",
+    ]
 
 # Portable ("green") launchers generated into Up/: they reference Electron from
 # Up/node_modules, the parent project's node_modules, or the global PATH, so the
@@ -109,16 +137,70 @@ def run_quality_gate() -> None:
         run_step("typecheck", [npx, "tsc", "--noEmit", "-p", tsconfig.name])
 
 
+def build_installers() -> None:
+    npm = resolve_binary("npm")
+    if not npm:
+        raise RuntimeError("未找到 npm，无法构建安装包")
+    run_step("build:ppt", [npm, "run", "build:ppt"])
+
+
 def should_skip(path: Path) -> bool:
     return path.name in EXCLUDE_NAMES or path.suffix.lower() in EXCLUDE_SUFFIXES
 
 
-def reset_up_dir() -> None:
-    if UP_DIR.exists():
+def newest_source_mtime() -> float:
+    """Latest mtime across everything that ends up inside the installers."""
+    candidates = [ROOT / "main.js", ROOT / "preload.js", ROOT / "package.json"]
+    for rel_dir in INCLUDE_DIRS:
+        candidates.extend(p for p in (ROOT / rel_dir).rglob("*") if p.is_file())
+    times = [p.stat().st_mtime for p in candidates if p.exists()]
+    return max(times) if times else 0.0
+
+
+def copy_installers() -> tuple[int, list[str]]:
+    """Copy the built installers from dist/ into the deploy bundle.
+
+    The bundle is wiped on every sync, so without this step the installers
+    would silently disappear from Up/. When the sources are newer than the
+    installers, the bundle is reported as stale instead of shipping an old
+    build.
+    """
+    copied = 0
+    warnings: list[str] = []
+    source_mtime = newest_source_mtime()
+    for name in installer_names():
+        src = DIST_DIR / name
+        if not src.is_file():
+            warnings.append(f"dist/{name} 不存在，Up/ 未包含该安装包")
+            continue
+        if src.stat().st_mtime < source_mtime:
+            warnings.append(
+                f"dist/{name} 比源码旧，Up/ 里的安装包不含最新改动（请先执行 npm run build:ppt）"
+            )
         try:
-            shutil.rmtree(UP_DIR)
+            shutil.copy2(src, UP_DIR / name)
         except OSError as exc:
-            raise RuntimeError(f"清理旧 Up/ 失败: {exc}") from exc
+            warnings.append(f"复制 dist/{name} 失败（文件被占用）: {exc}")
+            continue
+        copied += 1
+    return copied, warnings
+
+
+def reset_up_dir() -> None:
+    """Wipe the bundle so stale files never survive a sync.
+
+    A running Portable exe (or an antivirus scan) can lock one of the files,
+    which must not fail the whole sync: in that case the folder is kept and
+    the copy step simply overwrites the files in place.
+    """
+    if not UP_DIR.exists():
+        UP_DIR.mkdir(parents=True)
+        return
+    try:
+        shutil.rmtree(UP_DIR)
+    except OSError as exc:
+        print(f"[warn] 无法清空 Up/（文件被占用），改为就地覆盖: {exc}")
+        return
     UP_DIR.mkdir(parents=True)
 
 
@@ -141,7 +223,11 @@ def copy_runtime_files() -> int:
                 continue
             dest = UP_DIR / src.relative_to(ROOT)
             dest.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(src, dest)
+            try:
+                shutil.copy2(src, dest)
+            except OSError as exc:
+                print(f"[warn] 复制失败 {rel}: {exc}")
+                continue
             copied += 1
     return copied
 
@@ -163,15 +249,23 @@ def main() -> int:
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8")
+    # --build 先重建安装包，再同步，保证 Up/ 里的 exe 含最新改动。
+    build = "--build" in sys.argv[1:]
     try:
+        if build:
+            build_installers()
         run_quality_gate()
         file_count = copy_runtime_files() + write_launchers()
+        installer_count, warnings = copy_installers()
+        file_count += installer_count
     except RuntimeError as exc:
         print(f"[error] {exc}", file=sys.stderr)
         return 1
     stamp = time.strftime("%Y-%m-%d %H:%M:%S")
     print(f"[ok] Up/ 已更新: {UP_DIR}")
-    print(f"[ok] 更新时间: {stamp}, 文件数: {file_count}")
+    print(f"[ok] 更新时间: {stamp}, 文件数: {file_count}（含安装包 {installer_count} 个）")
+    for warning in warnings:
+        print(f"[warn] {warning}")
     return 0
 
 

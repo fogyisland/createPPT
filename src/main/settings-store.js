@@ -1,3 +1,4 @@
+const { log } = require('./log');
 const fs = require('fs');
 const path = require('path');
 
@@ -21,6 +22,7 @@ const defaultSettings = {
   customThemePrimary: '',
   customThemePalette: {},
   themeMode: 'light',
+  diagramStyle: 'clean',
   contentDirection: 'auto',
   outputLanguage: 'auto',
   templateId: ''
@@ -32,6 +34,65 @@ const ENCRYPTED_KEY_FIELDS = {
   apiKey: '__encryptedApiKey',
   imageApiKey: '__encryptedImageApiKey'
 };
+
+// Per-key validation for everything the renderer may write back. Values that
+// fail their rule are dropped instead of being persisted, so a malformed
+// payload can never poison the settings file (or the API request built from
+// it). "enum" lists mirror the <select> options in src/index.html.
+const SETTINGS_RULES = {
+  apiEndpoint: { type: 'string', maxLength: 500 },
+  modelName: { type: 'string', maxLength: 200 },
+  apiKey: { type: 'string', maxLength: 500 },
+  temperature: { type: 'number', min: 0, max: 1 },
+  maxTokens: { type: 'number', min: 1000, max: 32000, integer: true },
+  reasoningEffort: { type: 'enum', values: ['none', 'minimal', 'low', 'medium', 'high', 'default'] },
+  outputPath: { type: 'string', maxLength: 1024 },
+  imageApiEndpoint: { type: 'string', maxLength: 500 },
+  imageApiKey: { type: 'string', maxLength: 500 },
+  imageModel: { type: 'string', maxLength: 200 },
+  imageConfigMode: { type: 'enum', values: ['shared', 'independent'] },
+  imageProvider: { type: 'enum', values: ['local', 'cloud'] },
+  aiDynamicSvg: { type: 'boolean' },
+  localVisualStyle: { type: 'string', maxLength: 200 },
+  customThemePrimary: { type: 'string', maxLength: 32 },
+  customThemePalette: { type: 'object' },
+  themeMode: { type: 'enum', values: ['light', 'dark'] },
+  diagramStyle: { type: 'enum', values: ['clean', 'sketch'] },
+  contentDirection: {
+    type: 'enum',
+    values: ['auto', 'executive', 'review', 'training', 'pitch', 'launch', 'academic', 'proposal', 'marketing']
+  },
+  outputLanguage: { type: 'enum', values: ['auto', 'zh', 'en'] },
+  templateId: { type: 'string', maxLength: 60 }
+};
+
+// Returns the validated value, or undefined when the payload is not allowed.
+function validateSetting(key, value) {
+  const rule = SETTINGS_RULES[key];
+  if (!rule) return undefined;
+  if (rule.type === 'string') {
+    if (typeof value !== 'string') return undefined;
+    if (value.length > rule.maxLength) return undefined;
+    return value;
+  }
+  if (rule.type === 'number') {
+    if (typeof value !== 'number' || !Number.isFinite(value)) return undefined;
+    if (rule.integer && !Number.isInteger(value)) return undefined;
+    if (value < rule.min || value > rule.max) return undefined;
+    return value;
+  }
+  if (rule.type === 'boolean') {
+    return typeof value === 'boolean' ? value : undefined;
+  }
+  if (rule.type === 'enum') {
+    return rule.values.includes(value) ? value : undefined;
+  }
+  if (rule.type === 'object') {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
+    return value;
+  }
+  return undefined;
+}
 
 // Users upgrading from the single-mode version already had independent image
 // settings saved; keep them on that mode. Fresh installs start shared.
@@ -56,7 +117,7 @@ function decryptApiKey(record, safeStorage) {
     try {
       return safeStorage.decryptString(Buffer.from(record.encrypted, 'base64'));
     } catch (err) {
-      console.error('Failed to decrypt API key:', err);
+      log.error('Failed to decrypt API key:', err);
       return '';
     }
   }
@@ -82,9 +143,12 @@ function createSettings(store, safeStorage = null) {
     return fallback && typeof fallback === 'object' ? { ...fallback } : fallback;
   };
   const set = (key, value) => {
+    const validated = validateSetting(key, value);
+    if (validated === undefined) return false;
     const encryptedField = ENCRYPTED_KEY_FIELDS[key];
-    if (encryptedField) store.set(encryptedField, encryptApiKey(value, safeStorage));
-    else store.set(key, value);
+    if (encryptedField) store.set(encryptedField, encryptApiKey(validated, safeStorage));
+    else store.set(key, validated);
+    return true;
   };
 
   return {
@@ -96,11 +160,34 @@ function createSettings(store, safeStorage = null) {
       acc[key] = get(key);
       return acc;
     }, {}),
+    // Writes the whole patch in one pass: the file-backed store persists on
+    // every set(), so a per-key loop would rewrite the whole document N times.
     setMany: (values) => {
-      Object.keys(values).forEach((key) => {
-        if (key in defaultSettings) set(key, values[key]);
+      const patch = {};
+      const rejected = [];
+      Object.keys(values || {}).forEach((key) => {
+        // `in` would also accept inherited keys such as "constructor" and
+        // "__proto__", which must never reach the settings document.
+        if (!Object.hasOwn(defaultSettings, key)) {
+          rejected.push(key);
+          return;
+        }
+        const validated = validateSetting(key, values[key]);
+        if (validated === undefined) {
+          rejected.push(key);
+          return;
+        }
+        const encryptedField = ENCRYPTED_KEY_FIELDS[key];
+        patch[encryptedField || key] = encryptedField
+          ? encryptApiKey(validated, safeStorage)
+          : validated;
       });
-      return { success: true };
+      const keys = Object.keys(patch);
+      if (keys.length) {
+        if (typeof store.setMany === 'function') store.setMany(patch);
+        else keys.forEach((key) => store.set(key, patch[key]));
+      }
+      return { success: true, saved: keys.length, rejected };
     }
   };
 }
@@ -108,13 +195,24 @@ function createSettings(store, safeStorage = null) {
 // File-backed store: a tiny JSON document in Electron's userData directory.
 // Replaces electron-store@11 (ESM-only, requires Node >= 20) which cannot be
 // loaded by Electron 28's Node 18 runtime.
+// Keys that must never survive a load: JSON.parse turns "__proto__" into an
+// own property, so a hand-edited or tampered settings file could otherwise
+// carry prototype-polluting keys back into the live document.
+const FORBIDDEN_STORE_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
 function loadStoreData(filePath) {
   try {
     if (!fs.existsSync(filePath)) return {};
     const parsed = JSON.parse(fs.readFileSync(filePath, 'utf8'));
-    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+    const clean = {};
+    for (const key of Object.keys(parsed)) {
+      if (FORBIDDEN_STORE_KEYS.has(key)) continue;
+      clean[key] = parsed[key];
+    }
+    return clean;
   } catch (err) {
-    console.error(`Failed to read settings file ${filePath}, starting empty:`, err);
+    log.error(`Failed to read settings file ${filePath}, starting empty:`, err);
     return {};
   }
 }
@@ -136,6 +234,10 @@ function createFileStore(filePath) {
     set: (key, value) => {
       data[key] = value;
       persistStoreData(filePath, data);
+    },
+    setMany: (patch) => {
+      Object.assign(data, patch);
+      persistStoreData(filePath, data);
     }
   };
 }
@@ -144,7 +246,8 @@ function createMemoryStore() {
   const data = {};
   return {
     get: (key) => data[key],
-    set: (key, value) => { data[key] = value; }
+    set: (key, value) => { data[key] = value; },
+    setMany: (patch) => { Object.assign(data, patch); }
   };
 }
 
@@ -159,7 +262,7 @@ function createDefaultStore() {
   try {
     return createFileStore(getStoreFilePath());
   } catch (err) {
-    console.error('File store unavailable, falling back to in-memory settings:', err);
+    log.error('File store unavailable, falling back to in-memory settings:', err);
     return createMemoryStore();
   }
 }
@@ -174,7 +277,13 @@ function createLazyStore() {
   };
   return {
     get: (key) => resolve().get(key),
-    set: (key, value) => resolve().set(key, value)
+    set: (key, value) => resolve().set(key, value),
+    setMany: (patch) => {
+      const target = resolve();
+      if (typeof target.setMany === 'function') return target.setMany(patch);
+      Object.keys(patch).forEach((key) => target.set(key, patch[key]));
+      return undefined;
+    }
   };
 }
 
@@ -188,7 +297,7 @@ function loadSafeStorage() {
         try {
           return Boolean(ss.isEncryptionAvailable());
         } catch (err) {
-          console.error('safeStorage availability check failed:', err);
+          log.error('safeStorage availability check failed:', err);
           return false;
         }
       },
@@ -196,7 +305,7 @@ function loadSafeStorage() {
       decryptString: (value) => ss.decryptString(value)
     };
   } catch (err) {
-    console.error('safeStorage unavailable:', err);
+    log.error('safeStorage unavailable:', err);
     return null;
   }
 }
@@ -207,5 +316,6 @@ module.exports = {
   defaultSettings,
   settings,
   createSettings,
-  createFileStore
+  createFileStore,
+  validateSetting,
 };

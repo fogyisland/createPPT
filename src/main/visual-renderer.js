@@ -84,9 +84,20 @@ async function captureHtml(html, { width = CANVAS_W, height = CANVAS_H } = {}) {
   });
 }
 
-async function renderVisual({ theme, page, index = 0, motif, previousMotif, style, topic = '', direction = 'auto', variant = 0 }) {
-  const wanted = normalizeMotif(motif) || selectMotif(page, index, previousMotif);
-  const built = buildVisualHtml({ theme, page, index, motif: wanted, style, topic, direction, variant });
+async function renderVisual({ theme, page, index = 0, motif, previousMotif, previousStyle, style, topic = '', direction = 'auto', variant = 0, role = 'content' }) {
+  const wanted = normalizeMotif(motif) || selectMotif(page, index, previousMotif, topic);
+  const built = buildVisualHtml({
+    theme,
+    page,
+    index,
+    motif: wanted,
+    style,
+    topic,
+    direction,
+    variant,
+    previousStyle,
+    role
+  });
   const jpeg = await captureHtml(built.html);
   return {
     dataUrl: `data:image/jpeg;base64,${jpeg.toString('base64')}`,
@@ -95,14 +106,14 @@ async function renderVisual({ theme, page, index = 0, motif, previousMotif, styl
   };
 }
 
-async function renderCustomSvg({ svg, backgroundColor = '#0B1220', motif = 'ai-svg', style = 'ai-svg' }) {
+async function renderCustomSvg({ svg, backgroundColor = '#0B1220', width = CANVAS_W, height = CANVAS_H, motif = 'ai-svg', style = 'ai-svg' }) {
   const safeBg = `#${String(backgroundColor || '0B1220').replace(/^#/, '')}`;
   const html = `<!DOCTYPE html>
 <html lang="zh-CN"><head><meta charset="utf-8"><style>
-html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:${safeBg};}
-svg{display:block;width:100vw;height:100vh;}
+html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:${safeBg};display:flex;align-items:center;justify-content:center;}
+svg{display:block;max-width:100vw;max-height:100vh;width:100%;height:100%;}
 </style></head><body>${svg}</body></html>`;
-  const jpeg = await captureHtml(html);
+  const jpeg = await captureHtml(html, { width, height });
   return {
     dataUrl: `data:image/jpeg;base64,${jpeg.toString('base64')}`,
     motif,

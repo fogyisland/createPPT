@@ -1,9 +1,10 @@
 const MODELS_TIMEOUT_MS = 15000;
+const { log } = require('./log');
 const { THEMES } = require('./themes');
 const { describeThemeGuides } = require('./theme-guide');
 const {
   CORE_THEORY_SKILL, COMPACT_LAYOUT_SKILL, COMPACT_COPY_RULES,
-  compactMotifList, buildChapterRule, describeStructureSkill
+  compactMotifList, compactDiagramList, buildChapterRule, describeStructureSkill
 } = require('./ppt-skill');
 const { normalizeOutlinePlan, normalizePage } = require('./outline-schema');
 const { auditOutline } = require('./slide-qa');
@@ -64,14 +65,15 @@ ${describeStructureSkill(direction.id, topic, pages)}
 分节要求：${buildChapterRule(pages)}
 
 只输出合法 JSON（无代码块/多余文字）：
-{"title":"主标题(12-24字)","outline":[{"page":1,"title":"主题封面标题","summary":"副标题/核心定位","content":[],"notes":"开场白","visual":"horizon"},{"page":2,"title":"按Skill安排的开篇页标题（如核心结论/痛点场景/总览或目录）","summary":"一句话判断(18-42字)","content":["要点1(14-36字)","要点2"],"notes":"口语备注","visual":"compass"},{"page":3,"title":"结论式页标题或第一部分章节名","summary":"一句话判断","content":["要点1","要点2","要点3"],"notes":"口语备注","visual":"growth"}]}
+{"title":"主标题(12-24字)","outline":[{"page":1,"title":"主题封面标题","summary":"副标题/核心定位","content":[],"notes":"开场白","visual":"<按本页语义选一个母题id>"},{"page":2,"title":"按Skill安排的开篇页标题（如核心结论/痛点场景/总览或目录）","summary":"一句话判断(18-42字)","content":["要点1(14-36字)","要点2"],"notes":"口语备注","visual":"<按本页语义选一个母题id>"},{"page":3,"title":"结论式页标题或第一部分章节名","summary":"一句话判断","content":["要点1","要点2","要点3"],"notes":"口语备注","visual":"<按本页语义选一个母题id>"}]}
 
 硬性约束：
 1. outline 恰好 ${pages} 页，page 从 1 连续编号；不强制固定开头或固定目录页，按上述 Skill 与用户特别要求灵活编排，相邻页面的形态必须错开。
 2. ${COMPACT_COPY_RULES}
 3. ${COMPACT_LAYOUT_SKILL}
-4. ${compactMotifList()}。
-5. 语言：${describeLanguage(language, topic).promptLine}${referenceSection}`;
+4. ${compactMotifList()}；visual 的取值必须与该页内容语义一致（封面与目录页按整套 PPT 的主题选），相邻两页的 visual 不得相同。
+5. ${compactDiagramList()}；相邻两页不要重复同一种 diagram.kind。
+6. 语言：${describeLanguage(language, topic).promptLine}${referenceSection}`;
 }
 
 function buildThemePrompt(topic, content) {
@@ -104,7 +106,9 @@ function parseThemePick(text) {
     throw new Error('AI 返回的主题推荐无法解析', { cause: err });
   }
   const themeId = String(parsed.themeId || '').trim();
-  if (!THEMES[themeId]) throw new Error(`AI 推荐的配色主题不存在：${themeId || '空'}`);
+  // THEMES is a plain object literal: "constructor" would resolve to
+  // Object.prototype.constructor and pass this check.
+  if (!Object.hasOwn(THEMES, themeId)) throw new Error(`AI 推荐的配色主题不存在：${themeId || '空'}`);
   return { themeId, reason: String(parsed.reason || '').trim().slice(0, 60) };
 }
 
@@ -138,8 +142,8 @@ async function requestChatReply({ prompt, apiKey, apiEndpoint, modelName, temper
   let response = await send(reasoningEffort);
   if (!response.ok && REASONING_EFFORT_VALUES.has(reasoningEffort)
     && (response.status === 400 || response.status === 422)) {
-    console.warn(`Chat endpoint rejected reasoning_effort=${reasoningEffort} (HTTP ${response.status}), retrying without it`);
-    try { await response.text(); } catch (err) { console.warn('Discarding rejected chat response failed:', err.message || err); }
+    log.warn(`Chat endpoint rejected reasoning_effort=${reasoningEffort} (HTTP ${response.status}), retrying without it`);
+    try { await response.text(); } catch (err) { log.warn('Discarding rejected chat response failed:', err.message || err); }
     response = await send('default');
   }
   if (!response.ok) {
@@ -209,7 +213,7 @@ function parseOutlineCandidate(reply, topic, pages) {
   if (!extracted.plan) return { ok: false, partial: false };
   const { content, repairs } = normalizeOutlinePlan(extracted.plan, { pages, topic });
   if (!content || content.outline.length === 0) return { ok: false, partial: Boolean(extracted.partial) };
-  if (repairs.length > 0) console.warn('Outline normalisation repairs:', repairs);
+  if (repairs.length > 0) log.warn('Outline normalisation repairs:', repairs);
   return { ok: true, content, partial: Boolean(extracted.partial) };
 }
 
@@ -256,7 +260,7 @@ async function generateContent(topic, pages, apiKey, apiEndpoint, modelName, tem
     });
   } catch (err) {
     retryError = err;
-    console.warn('Outline retry failed, using first reply:', err.message || err);
+    log.warn('Outline retry failed, using first reply:', err.message || err);
   }
   if (second) {
     const retryParsed = parseOutlineCandidate(second.content, topic, pages);
@@ -281,15 +285,6 @@ async function generateContent(topic, pages, apiKey, apiEndpoint, modelName, tem
 // is repaired first and truncated replies keep every complete page object;
 // replies with no recoverable JSON throw instead of fabricating placeholder
 // pages (the UI offers an explicit "skip AI" action for a manual skeleton).
-function parseOutlineReply(reply, topic, pages) {
-  const parsed = parseOutlineCandidate(reply, topic, pages);
-  if (!parsed.ok) {
-    console.warn('AI outline reply has no recoverable JSON');
-    throw new Error(outlineFailureMessage({ content: reply }));
-  }
-  if (parsed.partial) console.warn('AI outline reply was truncated or malformed, kept salvaged pages');
-  return parsed.content;
-}
 
 function buildRepairPrompt(topic, pages, warnings, direction, language = 'auto') {
   return `修复质检标出的页面，保持原观点与事实不变，勿编造数据。
@@ -350,7 +345,8 @@ function mergeRepairPatches(outline, patches, flagged) {
       summary: patch.summary ?? patch.keyMessage ?? base.summary,
       content: patch.content ?? base.content,
       notes: patch.notes ?? base.notes,
-      visual: patch.visual ?? base.visual
+      visual: patch.visual ?? base.visual,
+      diagram: patch.diagram ?? base.diagram
     };
   });
   return merged;
@@ -381,7 +377,7 @@ async function repairContent({ topic, content, apiKey, apiEndpoint, modelName, t
   const patches = parseRepairPages(reply);
   const merged = mergeRepairPatches(outline, patches, flagged);
   const { content: plan, repairs } = normalizeOutlinePlan({ title: content.title, outline: merged }, { topic });
-  if (repairs.length > 0) console.warn('Repair normalisation repairs:', repairs);
+  if (repairs.length > 0) log.warn('Repair normalisation repairs:', repairs);
   const remaining = auditOutline(plan.outline);
   return {
     content: plan,
@@ -400,13 +396,14 @@ function buildRevisePrompt(topic, page, pageNum, instruction, direction, languag
     summary: page.summary || '',
     content: Array.isArray(page.content) ? page.content : [],
     notes: page.notes || '',
-    visual: page.visual || ''
+    visual: page.visual || '',
+    ...(page.diagram ? { diagram: page.diagram } : {})
   };
   return `只改写第 ${pageNum} 页，保持未提及的事实与数据一致，勿编造新数据。
 主题：${topic || '未命名演示'}｜${directionLine(direction)}
 当前内容：${JSON.stringify(current, null, 2)}
 修改要求：${instruction}
-要求：只输出 JSON 对象 {"title":"标题","summary":"主旨","content":["要点"],"notes":"备注","visual":"母题id"}；${COMPACT_COPY_RULES} 保留「数值|说明」「类别|数值」「|表格行」「第一阶段 …」「对象：说明」写法；${compactMotifList()}；语言：${describeLanguage(language, topic).promptLine}`;
+要求：只输出 JSON 对象 {"title":"标题","summary":"主旨","content":["要点"],"notes":"备注","visual":"母题id"}；${COMPACT_COPY_RULES} 保留「数值|说明」「类别|数值」「|表格行」「第一阶段 …」「对象：说明」写法；${compactMotifList()}；${compactDiagramList()}；语言：${describeLanguage(language, topic).promptLine}`;
 }
 
 function parseRevisedPage(text, basePage, pageNum) {
@@ -430,10 +427,11 @@ function parseRevisedPage(text, basePage, pageNum) {
     summary: rawSummary,
     content: parsed.content ?? base.content ?? [],
     notes: parsed.notes ?? base.notes ?? '',
-    visual: rawMotif
+    visual: rawMotif,
+    diagram: parsed.diagram ?? base.diagram
   }, Math.max(0, pageNum - 1), repairs);
   page.page = pageNum;
-  if (repairs.length > 0) console.warn('Page revision normalisation repairs:', repairs);
+  if (repairs.length > 0) log.warn('Page revision normalisation repairs:', repairs);
   return page;
 }
 
@@ -627,9 +625,6 @@ function buildImageBodies(modelName, prompt) {
   ];
 }
 
-function resetImageBodyCache() {
-  imageBodyCache.clear();
-}
 
 function imageCacheKey(url, modelName) {
   return `${url}|${modelName}`;
@@ -683,7 +678,7 @@ async function discardResponse(response) {
   try {
     await response.text();
   } catch (err) {
-    console.warn('Discarding rejected image response failed:', err.message || err);
+    log.warn('Discarding rejected image response failed:', err.message || err);
   }
 }
 
@@ -704,7 +699,7 @@ async function postImageRequest(url, body, key, signal) {
       if (signal && signal.aborted) throw err;
       if (err && err.name === 'AbortError') throw err;
       if (isLastAttempt) throw err;
-      console.warn(`Image request failed (attempt ${attempt + 1}/${IMAGE_RETRY_LIMIT}), retrying: ${err.message || err}`);
+      log.warn(`Image request failed (attempt ${attempt + 1}/${IMAGE_RETRY_LIMIT}), retrying: ${err.message || err}`);
       await waitForImageRetry(retryDelayMs(null, attempt), signal);
       continue;
     }
@@ -942,12 +937,10 @@ async function generateDynamicSvg({ apiEndpoint, apiKey, modelName, topic = '', 
 }
 
 module.exports = {
-  MAX_REFERENCE_CHARS,
   REASONING_EFFORT_VALUES,
   buildChatRequestBody,
   generateContent,
   buildOutlinePrompt,
-  buildReferenceSection,
   buildThemePrompt,
   recommendTheme,
   buildDynamicSvgPrompt,
@@ -955,19 +948,15 @@ module.exports = {
   generateDynamicSvg,
   repairContent,
   buildRepairPrompt,
-  parseOutlineReply,
   revisePage,
   buildRevisePrompt,
   parseRevisedPage,
   generateImage,
-  buildImageBodies,
-  resetImageBodyCache,
   listModels,
   buildModelsUrls,
   extractModelIds,
   buildImageUrls,
   extractImageUrl,
-  parseProviderError,
   resolveChatEndpoint,
   resolveImageConfig
 };

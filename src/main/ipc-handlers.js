@@ -1,3 +1,4 @@
+const { log } = require('./log');
 const fs = require('fs');
 const path = require('path');
 const { app, ipcMain, dialog, shell, nativeImage } = require('electron');
@@ -12,16 +13,38 @@ const {
 } = require('./ai-service');
 const { buildPPT } = require('./ppt-builder');
 const { renderVisual, renderCustomSvg } = require('./visual-renderer');
+const { resolveDeckStyles } = require('./visual-art');
 const { localizeImage } = require('./image-localizer');
 const { buildPreviewModel } = require('./slide-preview');
 const { extractDocumentText } = require('./document-text');
 const { buildExportPayload, exportDeck } = require('./export-service');
+const { preloadMermaidDiagrams } = require('./mermaid-adapter');
+const { preloadInfographics } = require('./infographic-adapter');
 const { normalizeOutlinePlan } = require('./outline-schema');
 const outlineIo = require('./outline-io');
 const { createDraftStore } = require('./draft-store');
 
 const activeRequests = new Map();
 let draftStore = null;
+
+// Every IPC payload is renderer-controlled, so it is normalised to a plain
+// object before any property is read from it: `null` and arrays must not
+// reach a destructuring statement or a property lookup.
+function toPlainObject(value) {
+  return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
+}
+
+// The outline schema caps a deck at 40 pages, so a request for more pages
+// would only waste tokens: the model would be asked for a deck the parser
+// truncates anyway.
+const MIN_PAGES = 1;
+const MAX_PAGES = 40;
+
+function clampPages(value) {
+  const pages = Number(value);
+  if (!Number.isFinite(pages)) return 10;
+  return Math.min(Math.max(Math.round(pages), MIN_PAGES), MAX_PAGES);
+}
 
 function getDraftStore() {
   if (!draftStore) {
@@ -131,7 +154,8 @@ function register(getMainWindow) {
     }
   });
 
-  ipcMain.handle('recommend-theme', async (event, params = {}) => {
+  ipcMain.handle('recommend-theme', async (event, payload) => {
+    const params = toPlainObject(payload);
     try {
       const key = params.apiKey || settings.get('apiKey');
       const endpoint = params.apiEndpoint || settings.get('apiEndpoint');
@@ -152,7 +176,8 @@ function register(getMainWindow) {
 
   // QA-driven repair: pages flagged by auditOutline are rewritten by the model
   // and merged back into the plan; the renderer patches only those pages.
-  ipcMain.handle('repair-content', async (event, params = {}) => {
+  ipcMain.handle('repair-content', async (event, payload) => {
+    const params = toPlainObject(payload);
     try {
       const result = await repairContent({
         topic: params.topic,
@@ -174,7 +199,8 @@ function register(getMainWindow) {
 
   // Single-page AI revision: the renderer sends the page JSON plus the user's
   // free-form instruction and gets only that page back, normalised.
-  ipcMain.handle('revise-page', async (event, params = {}) => {
+  ipcMain.handle('revise-page', async (event, payload) => {
+    const params = toPlainObject(payload);
     try {
       const result = await revisePage({
         topic: params.topic,
@@ -198,14 +224,26 @@ function register(getMainWindow) {
 
   // Live 16:9 preview: the renderer never re-implements layout selection; it
   // asks for the same descriptors the PPTX builder would derive.
-  ipcMain.handle('preview-model', async (event, params = {}) => {
+  ipcMain.handle('preview-model', async (event, payload) => {
+    const params = toPlainObject(payload);
     try {
+      const themeMode = params.themeMode || settings.get('themeMode') || 'light';
+      const diagramStyle = params.diagramStyle || settings.get('diagramStyle') || 'clean';
+      const theme = resolveTheme(
+        params.themeId,
+        params.customPrimary || settings.get('customThemePrimary'),
+        customThemeOptions(params.customTheme),
+        themeMode
+      );
+      await preloadMermaidDiagrams(params.content);
+      await preloadInfographics(params.content, theme, diagramStyle);
       const model = buildPreviewModel({
         content: params.content,
         themeId: params.themeId,
         customPrimary: params.customPrimary || settings.get('customThemePrimary'),
         customTheme: customThemeOptions(params.customTheme),
-        themeMode: params.themeMode || settings.get('themeMode') || 'light',
+        themeMode,
+        diagramStyle,
         topic: params.topic,
         imageIndexes: params.imageIndexes,
         language: params.language || settings.get('outputLanguage')
@@ -216,7 +254,8 @@ function register(getMainWindow) {
     }
   });
 
-  ipcMain.handle('render-visual', async (event, params = {}) => {
+  ipcMain.handle('render-visual', async (event, payload) => {
+    const params = toPlainObject(payload);
     try {
       const theme = resolveTheme(
         params.themeId || 'corporate',
@@ -245,7 +284,7 @@ function register(getMainWindow) {
             return { success: true, ...customVisual };
           }
         } catch (svgErr) {
-          console.warn(`AI 动态 SVG 生成失败，已自动回退本地 3D 引擎: ${svgErr.message || svgErr}`);
+          log.warn(`AI 动态 SVG 生成失败，已自动回退本地 3D 引擎: ${svgErr.message || svgErr}`);
         }
       }
       const visual = await renderVisual({
@@ -254,12 +293,40 @@ function register(getMainWindow) {
         index: params.index || 0,
         motif: params.motif,
         previousMotif: params.previousMotif,
+        previousStyle: params.previousStyle,
         style: params.style || settings.get('localVisualStyle'),
         topic: params.topic || '',
         direction: params.direction || settings.get('contentDirection'),
-        variant: Number(params.variant) || 0
+        variant: Number(params.variant) || 0,
+        role: params.role || 'content'
       });
       return { success: true, ...visual };
+    } catch (err) {
+      return { success: false, error: err.message };
+    }
+  });
+
+  // Deck-level rendering family: one coherent visual language per deck, with
+  // a primary + accent style so neighbouring pages still differ.
+  ipcMain.handle('resolve-deck-styles', async (event, payload) => {
+    const params = toPlainObject(payload);
+    try {
+      const theme = resolveTheme(
+        params.themeId || 'corporate',
+        params.customPrimary || settings.get('customThemePrimary'),
+        customThemeOptions(params.customTheme),
+        params.themeMode || settings.get('themeMode') || 'light'
+      );
+      return {
+        success: true,
+        ...resolveDeckStyles({
+          style: params.style || settings.get('localVisualStyle'),
+          topic: params.topic || '',
+          direction: params.direction || settings.get('contentDirection'),
+          theme,
+          seed: params.seed || 'deck'
+        })
+      };
     } catch (err) {
       return { success: false, error: err.message };
     }
@@ -278,13 +345,34 @@ function register(getMainWindow) {
     }
   });
 
+  // The path comes from the renderer, so it is validated before the shell is
+  // asked to reveal it: a missing or non-directory path would throw inside
+  // Electron, and an arbitrary path would point the user at the file system.
   ipcMain.handle('open-folder', async (event, filePath) => {
-    if (filePath) shell.showItemInFolder(filePath);
+    const target = String(filePath || '').trim();
+    if (!target) return { success: false, error: '未提供目录路径' };
+    try {
+      const resolved = path.resolve(target);
+      const stat = fs.statSync(resolved);
+      if (!stat.isDirectory()) return { success: false, error: '该路径不是文件夹' };
+      shell.showItemInFolder(resolved);
+      return { success: true, path: resolved };
+    } catch (err) {
+      return { success: false, error: `无法打开文件夹：${err.message || err}` };
+    }
   });
 
   ipcMain.handle('get-settings', () => settings.getAll());
 
-  ipcMain.handle('save-settings', (event, newSettings) => settings.setMany(newSettings));
+  ipcMain.handle('save-settings', (event, newSettings) => {
+    try {
+      // Rejected keys are reported back so the UI can tell the user which
+      // value was out of range instead of silently claiming "saved".
+      return settings.setMany(toPlainObject(newSettings));
+    } catch (err) {
+      return { success: false, error: err.message, saved: 0, rejected: [] };
+    }
+  });
 
   ipcMain.handle('select-output-dir', async () => {
     const mainWindow = getMainWindow();
@@ -298,8 +386,9 @@ function register(getMainWindow) {
     return null;
   });
 
-  ipcMain.handle('generate-content', async (event, { topic, pages, apiKey, apiEndpoint, modelName, direction, reference, language } = {}) => {
+  ipcMain.handle('generate-content', async (event, payload) => {
     try {
+      const { topic, pages, apiKey, apiEndpoint, modelName, direction, reference, language } = toPlainObject(payload);
       const endpoint = apiEndpoint || settings.get('apiEndpoint');
       const model = modelName || settings.get('modelName');
       const temperature = settings.get('temperature');
@@ -307,7 +396,7 @@ function register(getMainWindow) {
       const chosenDirection = direction || settings.get('contentDirection');
       const chosenLanguage = language || settings.get('outputLanguage');
       const content = await generateContent(
-        topic, pages, apiKey, endpoint, model, temperature, maxTokens, chosenDirection,
+        topic, clampPages(pages), apiKey, endpoint, model, temperature, maxTokens, chosenDirection,
         sanitizeReference(reference), chosenLanguage, settings.get('reasoningEffort')
       );
       return { success: true, content };
@@ -335,8 +424,9 @@ function register(getMainWindow) {
     }
   });
 
-  ipcMain.handle('list-models', async (event, { apiEndpoint, apiKey } = {}) => {
+  ipcMain.handle('list-models', async (event, payload) => {
     try {
+      const { apiEndpoint, apiKey } = toPlainObject(payload);
       const endpoint = apiEndpoint || settings.get('apiEndpoint');
       const key = apiKey || settings.get('apiKey');
       const models = await listModels(endpoint, key);
@@ -362,7 +452,8 @@ function register(getMainWindow) {
     if (group.size === 0) activeRequests.delete(requestId);
   }
 
-  ipcMain.handle('generate-image', async (event, params = {}) => {
+  ipcMain.handle('generate-image', async (event, payload) => {
+    const params = toPlainObject(payload);
     const requestId = String(params.requestId || '');
     const controller = new AbortController();
     trackRequest(requestId, controller);
@@ -405,7 +496,38 @@ function register(getMainWindow) {
 
   ipcMain.handle('clear-draft', () => ({ success: getDraftStore().clear() }));
 
-  ipcMain.handle('export-outline', async (event, params = {}) => {
+  // Diagnostics from the renderer. A packaged Windows build is started from
+  // Explorer, so there is no console and no developer tools: without this
+  // channel every renderer-side warning would be lost.
+  ipcMain.handle('report-log', (event, level, message) => {
+    const text = String(message ?? '').slice(0, 2000);
+    if (!text) return { success: false };
+    if (level === 'error') log.error('[渲染进程]', text);
+    else log.warn('[渲染进程]', text);
+    return { success: true };
+  });
+
+  // Illustrations are stored as individual files so the draft document stays
+  // small; the renderer keeps the picture in memory and the draft only holds
+  // the file name to read it back from.
+  ipcMain.handle('save-draft-image', (event, dataUrl) => {
+    try {
+      return { success: true, name: getDraftStore().saveImage(String(dataUrl || '')) };
+    } catch (err) {
+      return { success: false, error: err.message };
+    }
+  });
+
+  ipcMain.handle('read-draft-image', (event, name) => {
+    try {
+      return { success: true, dataUrl: getDraftStore().readImage(String(name || '')) };
+    } catch (err) {
+      return { success: false, error: err.message };
+    }
+  });
+
+  ipcMain.handle('export-outline', async (event, payload) => {
+    const params = toPlainObject(payload);
     try {
       const format = params.format === 'md' ? 'md' : 'json';
       const content = params.content || {};
@@ -446,8 +568,19 @@ function register(getMainWindow) {
   });
 
   // Export the exact 16:9 preview deck as PDF or one PNG per slide.
-  ipcMain.handle('export-deck', async (event, params = {}) => {
+  ipcMain.handle('export-deck', async (event, payload) => {
+    const params = toPlainObject(payload);
     try {
+      const themeMode = params.themeMode || settings.get('themeMode') || 'light';
+      const diagramStyle = params.diagramStyle || settings.get('diagramStyle') || 'clean';
+      const theme = resolveTheme(
+        params.themeId,
+        params.customPrimary || settings.get('customThemePrimary'),
+        customThemeOptions(params.customTheme),
+        themeMode
+      );
+      await preloadMermaidDiagrams(params.content);
+      await preloadInfographics(params.content, theme, diagramStyle);
       const format = params.format === 'png' ? 'png' : 'pdf';
       const payload = buildExportPayload({
         content: params.content,
@@ -455,6 +588,7 @@ function register(getMainWindow) {
         customPrimary: params.customPrimary || settings.get('customThemePrimary'),
         customTheme: customThemeOptions(params.customTheme),
         themeMode: params.themeMode || settings.get('themeMode') || 'light',
+        diagramStyle: params.diagramStyle || settings.get('diagramStyle') || 'clean',
         topic: params.topic,
         images: params.images,
         language: params.language || settings.get('outputLanguage')
@@ -481,13 +615,15 @@ function register(getMainWindow) {
     }
   });
 
-  ipcMain.handle('generate-ppt-with-images', async (event, params) => {
+  ipcMain.handle('generate-ppt-with-images', async (event, payload) => {
     try {
+      const params = toPlainObject(payload);
       return await buildPPT({
         ...params,
         customPrimary: params.customPrimary || settings.get('customThemePrimary'),
         customTheme: customThemeOptions(params.customTheme),
         themeMode: params.themeMode || settings.get('themeMode') || 'light',
+        diagramStyle: params.diagramStyle || settings.get('diagramStyle') || 'clean',
         language: params.language || settings.get('outputLanguage'),
         sendProgress: (percent, text) => event.sender.send('ppt-progress', { percent, text }),
         saveDialog: async (defaultName) => {

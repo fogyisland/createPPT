@@ -24,8 +24,12 @@
     "vitest": "^4.1.10"
   },
   "dependencies": {
+    "@antv/infographic": "^0.2.20",
+    "@excalidraw/mermaid-to-excalidraw": "^3.6.0",
     "electron-updater": "^6.8.11",
-    "pptxgenjs": "^4.0.1"
+    "linkedom": "^0.18.15",
+    "pptxgenjs": "^4.0.1",
+    "roughjs": "^4.6.6"
   },
   "build": {
     "appId": "com.aippt.generator",

@@ -1,3 +1,33 @@
+// Diagnostics of the renderer. A packaged build is started from Explorer, so
+// there is no console to read and no developer tools to open: every message is
+// therefore forwarded into the main process log file as well.
+function reportLog(level, parts) {
+  const text = parts
+    .map((part) => {
+      if (part instanceof Error) return part.message || String(part);
+      if (part && typeof part === 'object' && part.message) return part.message;
+      return String(part ?? '');
+    })
+    .filter((part) => part !== '')
+    .join(' ');
+  if (!text) return;
+  if (level === 'error') logError(text);
+  else logWarn(text);
+  try {
+    window.electronAPI?.reportLog?.(level, text)?.catch?.(() => {});
+  } catch {
+    // The bridge may be missing (tests, tooling): the console already has it.
+  }
+}
+
+function logWarn(...parts) {
+  reportLog('warn', parts);
+}
+
+function logError(...parts) {
+  reportLog('error', parts);
+}
+
 const topicInput = document.getElementById('topicInput');
 const directionSelect = document.getElementById('directionSelect');
 const directionDesc = document.getElementById('directionDesc');
@@ -60,6 +90,8 @@ const localVisualStyleSelect = document.getElementById('localVisualStyle');
 const aiDynamicSvgToggle = document.getElementById('aiDynamicSvgToggle');
 const themeModeToggle = document.getElementById('themeModeToggle');
 const themeModeBadge = document.getElementById('themeModeBadge');
+const diagramStyleToggle = document.getElementById('diagramStyleToggle');
+const diagramStyleBadge = document.getElementById('diagramStyleBadge');
 
 function currentThemeMode() {
   return themeModeToggle?.checked ? 'dark' : 'light';
@@ -68,6 +100,16 @@ function currentThemeMode() {
 function updateThemeModeLabel() {
   if (themeModeBadge) {
     themeModeBadge.textContent = currentThemeMode() === 'dark' ? '深色系' : '浅色系';
+  }
+}
+
+function currentDiagramStyle() {
+  return diagramStyleToggle?.checked ? 'sketch' : 'clean';
+}
+
+function updateDiagramStyleLabel() {
+  if (diagramStyleBadge) {
+    diagramStyleBadge.textContent = currentDiagramStyle() === 'sketch' ? '手绘草图' : '规整矢量';
   }
 }
 const imageCloudConfig = document.getElementById('imageCloudConfig');
@@ -255,7 +297,7 @@ function setVisualStyle(value, { persist = true, redraw = true } = {}) {
   renderVisualStyleModal();
   if (persist) {
     window.electronAPI.saveSettings({ localVisualStyle: next })
-      .catch((err) => console.warn('保存配图风格失败:', err.message || err));
+      .catch((err) => logWarn('保存配图风格失败:', err.message || err));
   }
   if (redraw && changed && !activeImageJob) {
     const localIndexes = Object.keys(generatedImages).map(Number)
@@ -266,7 +308,7 @@ function setVisualStyle(value, { persist = true, redraw = true } = {}) {
         .then((result) => {
           if (result && result.done > 0) statusText.textContent = `已按新风格重绘 ${result.done} 张本地配图`;
         })
-        .catch((err) => console.warn('切换风格重绘配图失败:', err.message || err));
+        .catch((err) => logWarn('切换风格重绘配图失败:', err.message || err));
     }
   }
 }
@@ -299,6 +341,12 @@ const generatedImages = {};
 // `key` fingerprints the page copy + theme at generation time so the UI can
 // flag "stale" art after edits or theme switches without extra hashing.
 const generatedImageMeta = {};
+// File name of the illustration once it has been written to the draft folder.
+// The draft document references the pictures by name instead of embedding
+// megabytes of base64 on every autosave. The source data URL is kept next to
+// the name so a redrawn picture is written again instead of reusing the name
+// of the picture it replaced.
+const draftImageNames = {};
 // Bumped for every batch run so repeated "生成配图" clicks draw new artwork.
 let imageRunVariant = 0;
 let previewImageSupport = {};
@@ -339,7 +387,7 @@ function updateDirectionHint() {
 directionSelect?.addEventListener('change', () => {
   updateDirectionHint();
   window.electronAPI.saveSettings({ contentDirection: directionSelect.value })
-    .catch((err) => console.warn('保存内容方向失败:', err.message || err));
+    .catch((err) => logWarn('保存内容方向失败:', err.message || err));
 });
 
 const REFERENCE_PROMPT_CHARS = 12000;
@@ -448,9 +496,13 @@ async function loadSettings() {
       themeModeToggle.checked = settings.themeMode === 'dark';
       updateThemeModeLabel();
     }
+    if (diagramStyleToggle) {
+      diagramStyleToggle.checked = settings.diagramStyle === 'sketch';
+      updateDiagramStyleLabel();
+    }
     updateVisualStyleLabels();
   } catch (err) {
-    console.error('Failed to load settings:', err);
+    logError('Failed to load settings:', err);
   }
 }
 
@@ -539,12 +591,19 @@ saveSettingsBtn?.addEventListener('click', async () => {
     imageModel: imageModelInput?.value || ''
   };
   try {
-    await window.electronAPI.saveSettings(settings);
+    const result = await window.electronAPI.saveSettings(settings);
     updateSharedImagePreview();
+    if (result && Array.isArray(result.rejected) && result.rejected.length) {
+      // The main process drops values that are out of range; saying "saved"
+      // would hide that the field the user just edited was ignored.
+      showError(`以下设置超出允许范围，已忽略：${result.rejected.join('、')}`);
+      return;
+    }
+    hideError();
     saveSuccess.classList.remove('d-none');
     setTimeout(() => saveSuccess.classList.add('d-none'), 3000);
   } catch (err) {
-    console.error('Failed to save settings:', err);
+    logError('Failed to save settings:', err);
   }
 });
 
@@ -562,7 +621,7 @@ function derivePreviewImageEndpoint(endpoint) {
   try {
     url = new URL(raw);
   } catch (err) {
-    console.warn('Invalid endpoint for image URL preview:', err);
+    logWarn('Invalid endpoint for image URL preview:', err);
     return raw;
   }
   const path = url.pathname.replace(/\/+$/, '');
@@ -721,7 +780,7 @@ async function loadThemes() {
       remote.forEach((t) => { themes[t.id] = t; });
     }
   } catch (err) {
-    console.warn('Using local themes (get-themes failed):', err);
+    logWarn('Using local themes (get-themes failed):', err);
   }
   const list = Object.values(themes);
   renderThemeOptions(list);
@@ -806,7 +865,7 @@ async function loadTemplates() {
       renderTemplateOptions(list);
     }
   } catch (err) {
-    console.warn('模板列表加载失败:', err.message || err);
+    logWarn('模板列表加载失败:', err.message || err);
   }
 }
 
@@ -828,7 +887,7 @@ function applyTemplate(template, { persist = true } = {}) {
   if (templateDesc) templateDesc.textContent = template.description || DEFAULT_TEMPLATE_HINT;
   if (persist) {
     window.electronAPI.saveSettings({ contentDirection: template.direction, templateId: template.id })
-      .catch((err) => console.warn('保存模板设置失败:', err.message || err));
+      .catch((err) => logWarn('保存模板设置失败:', err.message || err));
   }
 }
 
@@ -845,7 +904,7 @@ templateSelect?.addEventListener('change', () => {
   applyTemplate(template || null);
   if (!template) {
     window.electronAPI.saveSettings({ templateId: '' })
-      .catch((err) => console.warn('保存模板设置失败:', err.message || err));
+      .catch((err) => logWarn('保存模板设置失败:', err.message || err));
   }
 });
 
@@ -874,7 +933,7 @@ templatePptxBtn?.addEventListener('click', extractThemeFromPptx);
 
 languageSelect?.addEventListener('change', () => {
   window.electronAPI.saveSettings({ outputLanguage: currentLanguage() })
-    .catch((err) => console.warn('保存内容语言失败:', err.message || err));
+    .catch((err) => logWarn('保存内容语言失败:', err.message || err));
   schedulePreviewRefresh(0);
 });
 
@@ -900,11 +959,13 @@ async function requestThemeRecommendation({ silent = false } = {}) {
       modelName: modelNameInput.value.trim()
     });
     if (!result?.success) throw new Error(result?.error || 'AI 推荐主题失败');
-    if (!themes[result.themeId]) throw new Error('AI 返回了未知的配色主题');
+    // The theme map is a plain object, so "constructor" would resolve to
+    // Object.prototype.constructor and pass this check.
+    if (!Object.hasOwn(themes, result.themeId)) throw new Error('AI 返回了未知的配色主题');
     selectTheme(result.themeId);
     showThemeHint(`AI 推荐：${themes[result.themeId].name}${result.reason ? ` · ${result.reason}` : ''}`);
   } catch (err) {
-    if (silent) console.warn('Theme recommendation skipped:', err);
+    if (silent) logWarn('Theme recommendation skipped:', err);
     else showThemeHint(err.message || 'AI 推荐主题失败', true);
   } finally {
     if (recommendThemeBtn) setLoading(false, recommendThemeBtn);
@@ -919,7 +980,7 @@ Promise.all([loadThemes(), loadTemplates()])
     applySavedTemplate();
     return restoreDraftOnStart();
   })
-  .catch((err) => console.warn('草稿恢复检查失败:', err));
+  .catch((err) => logWarn('草稿恢复检查失败:', err));
 
 if (window.electronAPI?.onProgress) {
   window.electronAPI.onProgress((data) => {
@@ -932,6 +993,7 @@ if (window.electronAPI?.onProgress) {
 function clearGeneratedImages() {
   Object.keys(generatedImages).forEach((key) => delete generatedImages[key]);
   Object.keys(generatedImageMeta).forEach((key) => delete generatedImageMeta[key]);
+  Object.keys(draftImageNames).forEach((key) => delete draftImageNames[key]);
 }
 
 async function generateContent() {
@@ -966,7 +1028,7 @@ async function generateContent() {
       renderEditablePages();
       scheduleDraftSave(0);
       statusText.textContent = '内容已生成，可编辑后继续';
-      requestThemeRecommendation({ silent: true }).catch((err) => console.warn('Theme recommendation error:', err));
+      requestThemeRecommendation({ silent: true }).catch((err) => logWarn('Theme recommendation error:', err));
     } else {
       showError(result.error || '内容生成失败');
     }
@@ -1003,6 +1065,19 @@ function neighborMotif(index) {
   return '';
 }
 
+// Style used by a neighbouring page, so a freshly drawn illustration never
+// repeats the look of the slide right next to it.
+function neighborStyle(index) {
+  const outline = currentContent && currentContent.outline ? currentContent.outline : [];
+  for (let i = index - 1; i >= 0; i -= 1) {
+    if (generatedImageMeta[i] && generatedImageMeta[i].style) return generatedImageMeta[i].style;
+  }
+  for (let i = index + 1; i < outline.length; i += 1) {
+    if (generatedImageMeta[i] && generatedImageMeta[i].style) return generatedImageMeta[i].style;
+  }
+  return '';
+}
+
 function renderGeneratedImage(index, imageUrl, pageData) {
   const imgEl = document.getElementById(`img-page-${index}`);
   if (!imgEl) return;
@@ -1027,6 +1102,22 @@ function collectImageSupport(model, outlineLength) {
   return support;
 }
 
+// Mirrors main/slide-content.js isTocPage() through the shared TocRules
+// module: only a page whose title really is a table of contents is the TOC.
+// The built-in PPT Skill explicitly does not force a TOC page, so index 1 is
+// often a normal content page — treating it as the TOC would silently drop
+// its illustration.
+function isTocOutlineIndex(index) {
+  const outline = currentContent && currentContent.outline ? currentContent.outline : [];
+  if (!Number.isInteger(index) || index < 0 || index >= outline.length) return false;
+  const rules = window.TocRules;
+  if (rules && typeof rules.isTocPage === 'function') {
+    return rules.isTocPage(outline[index], index, outline.length);
+  }
+  const title = String((outline[index] && outline[index].title) || '').trim();
+  return /^(?:目录|议程|contents|agenda|table\s+of\s+contents)$/i.test(title);
+}
+
 async function loadImageSupportMap() {
   const outline = currentContent && currentContent.outline ? currentContent.outline : [];
   const result = await window.electronAPI.getPreviewModel({
@@ -1039,18 +1130,39 @@ async function loadImageSupportMap() {
 }
 
 function imagePlaceholderText(index, supported) {
-  const outline = currentContent && currentContent.outline ? currentContent.outline : [];
-  if (index === 1 && outline.length > 1) return '目录页自动排版，无需配图';
+  if (isTocOutlineIndex(index)) return '目录页自动排版，无需配图';
   if (!supported) return '本页为数据图表或章节版式，自动保留原排版，无需配图';
   return '点击「生成配图」或本页「重绘配图」绘制该页插画';
+}
+
+// References to the per-page elements the image UI updates. They are looked
+// up once per editor rebuild: the "redraw" button used to be found with an
+// attribute selector, which scans the whole editor subtree for every page on
+// every preview refresh.
+const pageUiRefs = {};
+
+function cachePageUiRefs() {
+  Object.keys(pageUiRefs).forEach((key) => delete pageUiRefs[key]);
+  const outline = currentContent && currentContent.outline ? currentContent.outline : [];
+  const buttons = previewArea.querySelectorAll('[data-regen-image]');
+  const byIndex = new Map();
+  for (const btn of buttons) byIndex.set(Number(btn.dataset.regenImage), btn);
+  for (let i = 0; i < outline.length; i += 1) {
+    pageUiRefs[i] = {
+      regenBtn: byIndex.get(i) || null,
+      staleTag: document.getElementById(`image-stale-${i}`),
+      container: document.getElementById(`img-page-${i}`)
+    };
+  }
 }
 
 function updatePageImageUi(index) {
   if (!currentContent || !currentContent.outline || !currentContent.outline[index]) return;
   const supported = previewImageSupport[index] !== false;
   const hasImage = Boolean(generatedImages[index]);
-  const staleTag = document.getElementById(`image-stale-${index}`);
-  const regenBtn = previewArea.querySelector(`[data-regen-image="${index}"]`);
+  const refs = pageUiRefs[index];
+  const regenBtn = refs ? refs.regenBtn : previewArea.querySelector(`[data-regen-image="${index}"]`);
+  const staleTag = refs ? refs.staleTag : document.getElementById(`image-stale-${index}`);
   if (regenBtn) {
     regenBtn.disabled = !supported;
     regenBtn.title = supported ? '只重新生成这一页的配图' : '数据图表与章节页自动保留原版式，无需配图';
@@ -1060,7 +1172,7 @@ function updatePageImageUi(index) {
     staleTag.classList.toggle('d-none', !stale);
     staleTag.textContent = stale ? '内容/配色已变，建议重绘' : '';
   }
-  const container = document.getElementById(`img-page-${index}`);
+  const container = refs ? refs.container : document.getElementById(`img-page-${index}`);
   if (container && !hasImage) {
     const placeholder = container.querySelector('.placeholder-text');
     if (placeholder) placeholder.textContent = imagePlaceholderText(index, supported);
@@ -1110,18 +1222,80 @@ function validateImageSettings(settings) {
   return '';
 }
 
-async function generateLocalImageForPage(pageData, index, progress, previousMotif, variant = 0) {
+// The deck picks one coherent rendering family; the pages then alternate
+// between its primary and accent style so neighbouring slides differ while
+// the deck still reads as one visual system.
+let deckStyleFamily = { primary: '', secondary: '' };
+
+async function resolveDeckStyleFamily() {
+  const selected = localVisualStyleSelect?.value || 'auto';
+  if (selected !== 'auto') {
+    deckStyleFamily = { primary: selected, secondary: selected };
+    return deckStyleFamily;
+  }
+  try {
+    const result = await window.electronAPI.resolveDeckStyles({
+      style: selected,
+      topic: topicInput.value.trim(),
+      direction: directionSelect?.value || 'auto',
+      themeId: currentThemeId || styleSelect.value,
+      customPrimary: themes.custom?.primary || customThemePrimary,
+      themeMode: currentThemeMode(),
+      seed: `${currentThemeId || styleSelect.value}|${currentContent?.title || ''}`
+    });
+    if (result?.success && result.primary) {
+      deckStyleFamily = { primary: result.primary, secondary: result.secondary || result.primary };
+      return deckStyleFamily;
+    }
+  } catch (err) {
+    logWarn('解析整套配图风格失败，回退自动分配:', err.message || err);
+  }
+  deckStyleFamily = { primary: 'auto', secondary: 'auto' };
+  return deckStyleFamily;
+}
+
+function styleForPage(index) {
+  const family = deckStyleFamily || {};
+  if (!family.primary) return localVisualStyleSelect?.value || 'auto';
+  if (family.primary === family.secondary) return family.primary;
+  return index % 2 === 0 ? family.primary : family.secondary;
+}
+
+// The cover slide shows the deck title (content.title), while the outline's
+// first page may carry a different headline. Illustrations must quote exactly
+// the text the slide displays, otherwise the cover art contradicts the cover.
+function illustrationPage(pageData, index) {
+  const page = pageData && typeof pageData === 'object' ? pageData : {};
+  if (index !== 0 || !currentContent) return page;
+  const deckTitle = String(currentContent.title || '').trim();
+  if (!deckTitle || deckTitle === String(page.title || '').trim()) return page;
+  return { ...page, title: deckTitle };
+}
+
+// Cover / table-of-contents pages get an atmospheric treatment, content pages
+// get a subject — the same page-role split professional deck generators use.
+function illustrationRole(index) {
+  if (index === 0) return 'cover';
+  if (isTocOutlineIndex(index)) return 'toc';
+  return 'content';
+}
+
+async function generateLocalImageForPage(pageData, index, progress, previousMotif, variant = 0, previousStyle = '') {
   updateProgress(
     Math.round(((progress.position - 1) / progress.total) * 100),
     `本地绘制第 ${index + 1} 页配图（${progress.position}/${progress.total}）...`
   );
+  const sourcePage = pageData;
+  const artPage = illustrationPage(pageData, index);
   try {
     const result = await window.electronAPI.renderVisual({
-      page: pageData,
+      page: artPage,
       index,
       previousMotif,
+      previousStyle,
       variant,
-      style: localVisualStyleSelect?.value || 'auto',
+      role: illustrationRole(index),
+      style: styleForPage(index),
       topic: topicInput.value.trim(),
       direction: directionSelect?.value || 'auto',
       themeId: currentThemeId || styleSelect.value,
@@ -1131,21 +1305,24 @@ async function generateLocalImageForPage(pageData, index, progress, previousMoti
       generatedImages[index] = result.dataUrl;
       generatedImageMeta[index] = {
         motif: result.motif || '',
+        style: result.style || '',
         provider: 'local',
         variant,
-        key: imageContentKey(index, pageData)
+        key: imageContentKey(index, sourcePage)
       };
-      renderGeneratedImage(index, result.dataUrl, pageData);
-      return { failure: '', motif: result.motif || '' };
+      renderGeneratedImage(index, result.dataUrl, sourcePage);
+      return { failure: '', motif: result.motif || '', style: result.style || '' };
     }
-    return { failure: `第 ${index + 1} 页：${result?.error || '未返回图片'}`, motif: '' };
+    return { failure: `第 ${index + 1} 页：${result?.error || '未返回图片'}`, motif: '', style: '' };
   } catch (err) {
-    return { failure: `第 ${index + 1} 页：${err.message || err}`, motif: '' };
+    return { failure: `第 ${index + 1} 页：${err.message || err}`, motif: '', style: '' };
   }
 }
 
 async function generateCloudImageForPage(pageData, index, progress, settings, theme, requestId) {
-  const prompt = window.ImagePrompt.buildCloudImagePrompt(pageData, theme);
+  const sourcePage = pageData;
+  // The cloud prompt must quote the same title the slide shows.
+  const prompt = window.ImagePrompt.buildCloudImagePrompt(illustrationPage(pageData, index), theme);
   updateProgress(
     Math.round(((progress.position - 1) / progress.total) * 100),
     `云端生成第 ${index + 1} 页图片（${progress.position}/${progress.total}）...`
@@ -1164,9 +1341,9 @@ async function generateCloudImageForPage(pageData, index, progress, settings, th
       generatedImageMeta[index] = {
         motif: String(pageData.visual || ''),
         provider: 'cloud',
-        key: imageContentKey(index, pageData)
+        key: imageContentKey(index, sourcePage)
       };
-      renderGeneratedImage(index, result.imageUrl, pageData);
+      renderGeneratedImage(index, result.imageUrl, sourcePage);
       return { failure: '', fatal: false, canceled: false };
     }
     return {
@@ -1186,7 +1363,7 @@ function reportImageFailures(failures, hasFatalFailure, totalPages) {
   updateProgress(100, summary);
   showError(hasFatalFailure ? `配图失败：${failures[0]}` : `配图生成失败：${failures[0]}`);
   statusText.textContent = summary;
-  console.warn('Image generation failures:', failures);
+  logWarn('Image generation failures:', failures);
 }
 
 function isCloudImageReady(settings) {
@@ -1211,7 +1388,7 @@ function cancelImageJob() {
   }
   statusText.textContent = '正在取消配图生成...';
   window.electronAPI.cancelRequest(activeImageJob.requestId)
-    .catch((err) => console.warn('取消请求失败:', err.message || err));
+    .catch((err) => logWarn('取消请求失败:', err.message || err));
 }
 
 async function collectImageTargets({ onlyMissing = false } = {}) {
@@ -1221,7 +1398,10 @@ async function collectImageTargets({ onlyMissing = false } = {}) {
   const targets = [];
   let unsupported = 0;
   for (let i = 0; i < outline.length; i += 1) {
-    if (i === 1 && outline.length > 1) continue;
+    if (isTocOutlineIndex(i)) {
+      unsupported += 1;
+      continue;
+    }
     if (map[i] === false) {
       unsupported += 1;
       continue;
@@ -1273,15 +1453,19 @@ async function runImageBatch({ targets, isLocal, settings, theme, job, runVarian
   const failures = [];
   let hasFatalFailure = false;
   let previousMotif = neighborMotif(targets[0]);
+  // The style of the previous page is handed over so two consecutive slides
+  // never end up with the same visual treatment.
+  let previousStyle = neighborStyle(targets[0]);
   let done = 0;
   for (let position = 0; position < targets.length; position += 1) {
     if (job.canceled) break;
     const index = targets[position];
     const progress = { position: position + 1, total: targets.length };
-    const outcome = await generateLocalImageForPage(outline[index], index, progress, previousMotif, runVariant);
+    const outcome = await generateLocalImageForPage(outline[index], index, progress, previousMotif, runVariant, previousStyle);
     if (!outcome.failure) {
       done += 1;
       previousMotif = outcome.motif || previousMotif;
+      previousStyle = outcome.style || previousStyle;
       continue;
     }
     if (job.canceled || outcome.canceled) break;
@@ -1338,6 +1522,8 @@ async function generateAllImages({ onlyMissing = false } = {}) {
   activeImageJob = job;
   const isLocal = settings.provider === 'local';
   const theme = themes[currentThemeId] || themes.corporate;
+  // Lock one rendering family for the whole deck before drawing.
+  if (isLocal) await resolveDeckStyleFamily();
   // Every batch run rotates the composition variant, so pressing "生成配图"
   // again produces new artwork instead of repeating the previous pictures.
   imageRunVariant += 1;
@@ -1380,7 +1566,7 @@ async function regeneratePageImage(index, trigger) {
   const variant = ((generatedImageMeta[index] && generatedImageMeta[index].variant) || 0) + 1;
   try {
     const outcome = settings.provider === 'local'
-      ? await generateLocalImageForPage(pageData, index, progress, neighborMotif(index), variant)
+      ? await generateLocalImageForPage(pageData, index, progress, neighborMotif(index), variant, neighborStyle(index))
       : await generateCloudImageForPage(pageData, index, progress, settings, theme, '');
     if (outcome.failure) {
       showError(`配图失败：${outcome.failure}`);
@@ -1423,7 +1609,8 @@ async function redrawLocalImagesForTheme(indexes) {
         motif: meta.motif || '',
         // Theme switches keep the composition and only repaint it.
         variant: meta.variant || 0,
-        style: localVisualStyleSelect?.value || 'auto',
+        role: illustrationRole(index),
+        style: styleForPage(index),
         topic: topicInput.value.trim(),
         direction: directionSelect?.value || 'auto',
         themeId: currentThemeId || styleSelect.value,
@@ -1445,7 +1632,7 @@ async function redrawLocalImagesForTheme(indexes) {
       done += 1;
     } catch (err) {
       failed += 1;
-      console.warn(`重绘第 ${index + 1} 页本地配图失败:`, err.message || err);
+      logWarn(`重绘第 ${index + 1} 页本地配图失败:`, err.message || err);
     }
   }
   if (done > 0) {
@@ -1475,18 +1662,50 @@ function handleThemeChangeImages() {
     .catch((err) => showThemeHint(`本地配图重绘失败：${err.message || err}`, true));
 }
 
+// Every editor field carries its page index as the trailing segment of its
+// id ("title-3"), which is how a keystroke is mapped back to the single page
+// it changed.
+function pageIndexFromElementId(id) {
+  const match = String(id || '').match(/-(\d+)$/);
+  return match ? Number(match[1]) : -1;
+}
+
+// Reads one page's fields back into the outline. The editor holds one input
+// per field for every page, so syncing all of them on every keystroke meant
+// hundreds of DOM lookups and a full rebuild of every page's bullet list per
+// character typed; only the page that changed is touched now.
+function syncOutlinePage(index) {
+  if (!currentContent || !currentContent.outline) return;
+  const page = currentContent.outline[index];
+  if (!page) return;
+  const titleEl = document.getElementById(`title-${index}`);
+  const summaryEl = document.getElementById(`summary-${index}`);
+  const contentEl = document.getElementById(`content-${index}`);
+  const notesEl = document.getElementById(`notes-${index}`);
+  if (titleEl) page.title = titleEl.value;
+  if (summaryEl) page.summary = summaryEl.value.trim();
+  if (contentEl) page.content = contentEl.value.split('\n').filter((c) => c.trim());
+  if (notesEl) page.notes = notesEl.value.trim();
+  const diagEl = document.getElementById(`diagram-kind-${index}`);
+  const mermaidEl = document.getElementById(`mermaid-code-${index}`);
+  if (diagEl) {
+    const kind = diagEl.value;
+    if (!kind) {
+      delete page.diagram;
+    } else if (kind === 'mermaid') {
+      const code = (mermaidEl && mermaidEl.value.trim()) || (page.diagram && page.diagram.code) || 'flowchart LR\nA[步骤一] --> B[步骤二] --> C[步骤三]';
+      page.diagram = { kind: 'mermaid', code };
+    } else if (kind === 'infographic') {
+      if (!page.diagram || page.diagram.kind !== 'infographic') delete page.diagram;
+    } else {
+      page.diagram = { ...(page.diagram && page.diagram.kind === kind ? page.diagram : {}), kind, nodes: [] };
+    }
+  }
+}
+
 function syncOutlineFromEditor() {
   if (!currentContent || !currentContent.outline) return;
-  currentContent.outline.forEach((page, i) => {
-    const titleEl = document.getElementById(`title-${i}`);
-    const summaryEl = document.getElementById(`summary-${i}`);
-    const contentEl = document.getElementById(`content-${i}`);
-    const notesEl = document.getElementById(`notes-${i}`);
-    if (titleEl) page.title = titleEl.value;
-    if (summaryEl) page.summary = summaryEl.value.trim();
-    if (contentEl) page.content = contentEl.value.split('\n').filter((c) => c.trim());
-    if (notesEl) page.notes = notesEl.value.trim();
-  });
+  currentContent.outline.forEach((page, i) => syncOutlinePage(i));
 }
 
 async function generateFinalPPT() {
@@ -1507,6 +1726,7 @@ async function generateFinalPPT() {
       themeId: currentThemeId || styleSelect.value,
       customPrimary: themes.custom?.primary || customThemePrimary,
       themeMode: currentThemeMode(),
+      diagramStyle: currentDiagramStyle(),
       language: currentLanguage(),
       images: generatedImages,
       topic: topicInput.value.trim()
@@ -1524,7 +1744,7 @@ async function generateFinalPPT() {
       statusText.textContent = warnCount
         ? `PPT 已生成 (${warnCount} 项警告，详见控制台)`
         : 'PPT 已生成!';
-      if (warnCount) console.warn('PPT generation warnings:', result.warnings);
+      if (warnCount) logWarn('PPT generation warnings:', result.warnings);
     } else {
       showError(result.error || 'PPT 生成失败');
     }
@@ -1554,7 +1774,7 @@ previewArea.addEventListener('click', (e) => {
   if (e.target.closest('#exportMdBtn')) exportOutlineToFile('md');
   const regenBtn = e.target.closest('[data-regen-image]');
   if (regenBtn) regeneratePageImage(Number(regenBtn.dataset.regenImage), regenBtn);
-  if (e.target.closest('#restoreDraftBtn')) restorePendingDraft();
+  if (e.target.closest('#restoreDraftBtn')) restorePendingDraft().catch((err) => logWarn('恢复草稿失败:', err.message || err));
   if (e.target.closest('#discardDraftBtn')) discardPendingDraft();
 });
 
@@ -1571,6 +1791,7 @@ async function exportDeckWithFormat(format, trigger) {
       themeId: currentThemeId || styleSelect.value,
       customPrimary: themes.custom?.primary || customThemePrimary,
       themeMode: currentThemeMode(),
+      diagramStyle: currentDiagramStyle(),
       language: currentLanguage(),
       topic: topicInput.value.trim(),
       images: generatedImages
@@ -1597,16 +1818,35 @@ async function exportDeckWithFormat(format, trigger) {
 // Live preview: any edit to a slide title or bullet list asks the main process
 // for fresh descriptors (debounced), then repaints every editor card.
 previewArea.addEventListener('input', (e) => {
-  if (e.target.matches?.('input[id^="title-"], input[id^="summary-"], textarea[id^="content-"]')) {
-    syncOutlineFromEditor();
+  const index = pageIndexFromElementId(e.target.id);
+  if (index < 0) return;
+  if (e.target.matches?.('input[id^="title-"], input[id^="summary-"], textarea[id^="content-"], textarea[id^="mermaid-code-"]')) {
+    syncOutlinePage(index);
     schedulePreviewRefresh();
     scheduleDraftSave();
-    const match = e.target.id.match(/-(\d+)$/);
-    if (match) updatePageImageUi(Number(match[1]));
+    updatePageImageUi(index);
   } else if (e.target.matches?.('textarea[id^="notes-"]')) {
-    syncOutlineFromEditor();
+    syncOutlinePage(index);
     scheduleDraftSave();
   }
+});
+
+previewArea.addEventListener('change', (e) => {
+  const select = e.target.closest?.('.diagram-kind-select');
+  if (!select) return;
+  const index = Number(select.dataset.diagramIndex);
+  const mermaidEl = document.getElementById(`mermaid-code-${index}`);
+  if (mermaidEl) {
+    const isMermaid = select.value === 'mermaid';
+    mermaidEl.classList.toggle('d-none', !isMermaid);
+    if (isMermaid && !mermaidEl.value.trim()) {
+      mermaidEl.value = 'flowchart LR\nA[步骤一] --> B[步骤二] --> C[步骤三]';
+    }
+  }
+  syncOutlinePage(index);
+  schedulePreviewRefresh(0);
+  scheduleDraftSave();
+  updatePageImageUi(index);
 });
 
 previewArea.addEventListener('keydown', (e) => {
@@ -1654,6 +1894,7 @@ async function revisePageContent(index, trigger) {
     currentContent.outline[index] = result.page;
     delete generatedImages[index];
     delete generatedImageMeta[index];
+    delete draftImageNames[index];
     renderEditablePages();
     statusText.textContent = `第 ${pageNum} 页已按指令改写，可继续编辑或重新生成配图`;
   } catch (err) {
@@ -1668,6 +1909,8 @@ function applyOutlineImages(nextImages, nextMeta) {
   if (nextImages && typeof nextImages === 'object') Object.assign(generatedImages, nextImages);
   Object.keys(generatedImageMeta).forEach((key) => delete generatedImageMeta[key]);
   if (nextMeta && typeof nextMeta === 'object') Object.assign(generatedImageMeta, nextMeta);
+  // The stored file names belong to the pictures that were just replaced.
+  Object.keys(draftImageNames).forEach((key) => delete draftImageNames[key]);
 }
 
 function hydrateImageMeta() {
@@ -1773,12 +2016,41 @@ function setDraftHint(text) {
   if (el) el.textContent = text || '';
 }
 
+// Writes every illustration that is not on disk yet and returns the draft's
+// reference map. The pictures themselves stay in memory; only their file
+// names travel with the draft.
+async function persistDraftImages() {
+  const refs = {};
+  const indexes = Object.keys(generatedImages);
+  for (const key of indexes) {
+    const index = Number(key);
+    const dataUrl = generatedImages[key];
+    if (!dataUrl || typeof dataUrl !== 'string' || !dataUrl.startsWith('data:image/')) continue;
+    const cached = draftImageNames[index];
+    if (cached && cached.source === dataUrl) {
+      refs[index] = cached.name;
+      continue;
+    }
+    try {
+      const result = await window.electronAPI.saveDraftImage(dataUrl);
+      if (result?.success && result.name) {
+        draftImageNames[index] = { name: result.name, source: dataUrl };
+        refs[index] = result.name;
+      }
+    } catch (err) {
+      logWarn('配图写入草稿失败:', err.message || err);
+    }
+  }
+  return refs;
+}
+
 async function saveDraftNow() {
   if (!currentContent || !currentContent.outline) return;
   try {
+    const imageRefs = await persistDraftImages();
     const result = await window.electronAPI.saveDraft({
       content: currentContent,
-      images: { ...generatedImages },
+      imageRefs,
       imageMeta: { ...generatedImageMeta },
       themeId: currentThemeId || styleSelect.value,
       customPrimary: themes.custom?.primary || customThemePrimary,
@@ -1791,10 +2063,10 @@ async function saveDraftNow() {
       const time = new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' });
       setDraftHint(`草稿已自动保存 ${time}${result.droppedImages ? '（配图未保存）' : ''}`);
     } else if (result?.error) {
-      console.warn('草稿保存失败:', result.error);
+      logWarn('草稿保存失败:', result.error);
     }
   } catch (err) {
-    console.warn('草稿保存失败:', err.message || err);
+    logWarn('草稿保存失败:', err.message || err);
   }
 }
 
@@ -1859,23 +2131,45 @@ async function restoreDraftOnStart() {
       return;
     }
     if (isPlaceholderOutline(draft.content)) {
-      console.warn('检测到占位大纲草稿，已忽略并清理');
+      logWarn('检测到占位大纲草稿，已忽略并清理');
       await window.electronAPI.clearDraft();
       return;
     }
     pendingDraft = draft;
     renderDraftBanner(draft);
   } catch (err) {
-    console.warn('读取草稿失败:', err.message || err);
+    logWarn('读取草稿失败:', err.message || err);
   }
 }
 
-function restorePendingDraft() {
+// Reads the illustrations a draft refers to back from disk. Drafts written by
+// an older build embedded the pictures inline, so both shapes are accepted.
+async function loadDraftImages(draft) {
+  const images = {};
+  const refs = draft.imageRefs;
+  if (refs && typeof refs === 'object') {
+    for (const [key, name] of Object.entries(refs)) {
+      try {
+        const result = await window.electronAPI.readDraftImage(name);
+        if (result?.success && result.dataUrl) images[key] = result.dataUrl;
+      } catch (err) {
+        logWarn('读取草稿配图失败:', err.message || err);
+      }
+    }
+    return images;
+  }
+  if (draft.images && typeof draft.images === 'object') return { ...draft.images };
+  return images;
+}
+
+async function restorePendingDraft() {
   if (!pendingDraft) return;
   const draft = pendingDraft;
   pendingDraft = null;
   currentContent = draft.content;
-  applyOutlineImages(draft.images || {}, draft.imageMeta || {});
+  const images = await loadDraftImages(draft);
+  Object.keys(draftImageNames).forEach((key) => delete draftImageNames[key]);
+  applyOutlineImages(images, draft.imageMeta || {});
   hydrateImageMeta();
   if (draft.topic) topicInput.value = draft.topic;
   if (directionSelect && draft.direction && DIRECTION_HINTS[draft.direction]) {
@@ -1891,7 +2185,7 @@ function restorePendingDraft() {
   } else if (themeId === 'custom' && draft.customPrimary) {
     customThemePrimary = draft.customPrimary;
     if (customThemeColor) customThemeColor.value = `#${draft.customPrimary.replace(/^#/, '')}`;
-    applyCustomTheme(draft.customPrimary).catch((err) => console.warn('恢复自定义配色失败:', err));
+    applyCustomTheme(draft.customPrimary).catch((err) => logWarn('恢复自定义配色失败:', err));
   }
   removeDraftBanner();
   renderEditablePages();
@@ -1907,7 +2201,7 @@ async function discardPendingDraft() {
     await window.electronAPI.clearDraft();
     statusText.textContent = '已忽略上次草稿';
   } catch (err) {
-    console.warn('清除草稿失败:', err.message || err);
+    logWarn('清除草稿失败:', err.message || err);
   }
 }
 
@@ -1920,6 +2214,7 @@ function previewContext() {
     themeId: currentThemeId || styleSelect.value,
     customPrimary: themes.custom?.primary || customThemePrimary,
     themeMode: currentThemeMode(),
+    diagramStyle: currentDiagramStyle(),
     topic: topicInput.value.trim(),
     language: currentLanguage()
   };
@@ -1931,11 +2226,42 @@ themeModeToggle?.addEventListener('change', () => {
   schedulePreviewRefresh(0);
 });
 
+diagramStyleToggle?.addEventListener('change', () => {
+  updateDiagramStyleLabel();
+  window.electronAPI?.saveSettings?.({ diagramStyle: currentDiagramStyle() }).catch(() => {});
+  schedulePreviewRefresh(0);
+});
+
+// A slide is only repainted when its descriptor, the theme or its picture
+// actually changed. Repainting every slide on every keystroke re-decoded all
+// images and re-parsed every chart, even when a single title had changed.
+const previewHostSignatures = new WeakMap();
+
+function hashString(value) {
+  let hash = 2166136261;
+  for (let i = 0; i < value.length; i += 1) {
+    hash ^= value.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return hash >>> 0;
+}
+
 function paintPreviewHosts() {
   if (!previewModel || !window.SlidePreview) return;
+  const byIndex = new Map();
+  for (const slide of previewModel.slides) {
+    if (slide && slide.outlineIndex !== undefined) byIndex.set(slide.outlineIndex, slide);
+  }
+  const themeKey = hashString(JSON.stringify(previewModel.theme || {}));
   previewArea.querySelectorAll('.slide-preview-host').forEach((host) => {
     const index = Number(host.dataset.outlineIndex);
-    const descriptor = previewModel.slides.find((slide) => slide.outlineIndex === index);
+    const descriptor = byIndex.get(index);
+    const slideKey = descriptor ? hashString(JSON.stringify(descriptor)) : 'none';
+    const image = descriptor ? generatedImages[descriptor.outlineIndex] : '';
+    const imageKey = image ? `${image.length}:${hashString(image)}` : '';
+    const signature = `${slideKey}:${themeKey}:${imageKey}`;
+    if (previewHostSignatures.get(host) === signature) return;
+    previewHostSignatures.set(host, signature);
     window.SlidePreview.renderInto(host, descriptor, previewModel, generatedImages);
   });
 }
@@ -1943,7 +2269,9 @@ function paintPreviewHosts() {
 async function refreshSlidePreview() {
   if (!currentContent || !currentContent.outline) return;
   if (!window.electronAPI?.getPreviewModel || !window.SlidePreview) return;
-  syncOutlineFromEditor();
+  // The model is already in sync with the editor: every keystroke updates the
+  // page it touched, and every other path rebuilds the editor from the model.
+  // Re-reading the whole document here would undo that work on every preview.
   const seq = ++previewSeq;
   const result = await window.electronAPI.getPreviewModel({
     ...previewContext(),
@@ -1952,7 +2280,7 @@ async function refreshSlidePreview() {
   });
   if (seq !== previewSeq) return;
   if (!result?.success || !result.model) {
-    console.warn('Preview model unavailable:', result?.error || '未知原因');
+    logWarn('Preview model unavailable:', result?.error || '未知原因');
     return;
   }
   previewModel = result.model;
@@ -1966,7 +2294,7 @@ function schedulePreviewRefresh(delay = 140) {
   if (!currentContent || !window.electronAPI?.getPreviewModel) return;
   clearTimeout(previewTimer);
   previewTimer = setTimeout(() => {
-    refreshSlidePreview().catch((err) => console.warn('Slide preview refresh failed:', err));
+    refreshSlidePreview().catch((err) => logWarn('Slide preview refresh failed:', err));
   }, delay);
 }
 
@@ -1999,7 +2327,7 @@ async function repairOutlineContent() {
     statusText.textContent = remaining
       ? `AI 已重写 ${count} 页，仍有 ${remaining} 项警告（详见控制台）`
       : `AI 已重写 ${count} 页，质检全部通过`;
-    if (remaining) console.warn('Outline QA warnings after repair:', result.warnings);
+    if (remaining) logWarn('Outline QA warnings after repair:', result.warnings);
   } catch (err) {
     showError(err.message || 'AI 修复失败');
   } finally {
@@ -2039,7 +2367,7 @@ function renderEditablePages() {
       <div class="pages-editor">
         ${outline.map((page, i) => {
           const image = generatedImages[i];
-          const isTocPage = i === 1 && outline.length > 1;
+          const isTocPage = isTocOutlineIndex(i);
           const supported = previewImageSupport[i] !== false;
           const placeholder = isTocPage
             ? '目录页自动排版，无需配图'
@@ -2067,6 +2395,27 @@ function renderEditablePages() {
                     <textarea id="content-${i}" class="form-control form-control-sm" rows="3">${escapeHtml((page.content || []).join('\n'))}</textarea>
                     <label for="notes-${i}">演讲备注（可选，写入 PowerPoint 备注）</label>
                     <textarea id="notes-${i}" class="form-control form-control-sm" rows="2" placeholder="留空将根据本页标题与要点自动生成">${escapeHtml(page.notes || '')}</textarea>
+                    ${i > 0 && !isTocPage ? `
+                    <label for="diagram-kind-${i}">语义图示（可选，覆盖自动版式）</label>
+                    <select id="diagram-kind-${i}" class="form-select form-select-sm diagram-kind-select" data-diagram-index="${i}">
+                      ${[
+                        ['', '自动识别（按标题与内容）'],
+                        ['cycle', '闭环 / 飞轮 (cycle)'],
+                        ['hub', '中心辐射 (hub)'],
+                        ['quadrant', '四象限矩阵 (quadrant)'],
+                        ['venn', '维恩交集 (venn)'],
+                        ['tree', '组织 / 拆解树 (tree)'],
+                        ['stairs', '阶梯演进 (stairs)'],
+                        ['pyramid', '金字塔 (pyramid)'],
+                        ['pillars', '支柱体系 (pillars)'],
+                        ['zigzag', '交错里程碑 (zigzag)'],
+                        ['versus', '双侧对比 (versus)'],
+                        ['grid', '多维网格 (grid)'],
+                        ['mermaid', 'Mermaid 流程图 / 时序图'],
+                        ...(page.diagram && page.diagram.kind === 'infographic' ? [['infographic', 'AntV 信息图 (infographic)']] : [])
+                      ].map(([val, text]) => `<option value="${val}"${(page.diagram?.kind || '') === val ? ' selected' : ''}>${text}</option>`).join('')}
+                    </select>
+                    <textarea id="mermaid-code-${i}" class="form-control form-control-sm mt-1${page.diagram?.kind === 'mermaid' ? '' : ' d-none'}" rows="3" placeholder="flowchart LR&#10;A[输入] --> B[处理] --> C[输出]">${escapeHtml(page.diagram?.kind === 'mermaid' ? (page.diagram.code || '') : '')}</textarea>` : ''}
                     <label for="revise-input-${i}">AI 优化本页（输入修改要求，回车即可改写）</label>
                     <div class="revise-row">
                       <input type="text" id="revise-input-${i}" class="form-control form-control-sm revise-input" placeholder="例如：压缩成 3 条；标题改成结论句">
@@ -2092,6 +2441,7 @@ function renderEditablePages() {
       </div>
     </div>
   `;
+  cachePageUiRefs();
   updateAllPageImageUi();
   schedulePreviewRefresh(0);
   scheduleDraftSave();
@@ -2201,11 +2551,17 @@ document.addEventListener('click', (e) => {
   if (!link) return;
   const url = link.dataset.externalUrl;
   window.electronAPI.openExternal(url).then((result) => {
-    if (result && result.success === false) console.warn('打开外部链接失败:', result.error);
-  }).catch((err) => console.warn('打开外部链接失败:', err.message || err));
+    if (result && result.success === false) logWarn('打开外部链接失败:', result.error);
+  }).catch((err) => logWarn('打开外部链接失败:', err.message || err));
 });
 
 document.getElementById('openFolderBtn')?.addEventListener('click', () => {
-  const path = outputPath.textContent;
-  if (path) window.electronAPI.openFolder(path);
+  const folderPath = outputPath.textContent;
+  if (!folderPath) {
+    showError('尚未设置输出目录');
+    return;
+  }
+  window.electronAPI.openFolder(folderPath).then((result) => {
+    if (result && result.success === false) showError(result.error || '无法打开文件夹');
+  }).catch((err) => showError(`无法打开文件夹：${err.message || err}`));
 });

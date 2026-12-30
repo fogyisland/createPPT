@@ -153,7 +153,6 @@ function extractThemeFromPptx(filePath) {
 
 module.exports = {
   TEMPLATES,
-  MAX_PPTX_BYTES,
   listTemplates,
   getTemplate,
   parseThemeXml,

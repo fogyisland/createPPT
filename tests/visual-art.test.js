@@ -5,6 +5,9 @@ import {
   MOTIF_IDS,
   normalizeMotif,
   selectMotif,
+  selectComposition,
+  extractStructure,
+  resolveDeckStyles,
   motifLabel,
   describeMotifGuides,
   buildVisualSvg,
@@ -213,6 +216,206 @@ describe('visual SVG generation', () => {
     const svg = buildVisualSvg({ theme: darkTheme, motif: 'growth', style: 'editorial', seed: 'dark-editorial' });
     expect(svg).toContain(`#${darkTheme.bg}`);
     expect(svg).not.toContain('#FFFFFF" offset="0"');
+  });
+});
+
+describe('deck-wide illustration variety', () => {
+  const techPages = [
+    { title: '2026 AI 营销增长白皮书', summary: 'AI 让营销走向可复制的增长引擎', content: [], visual: 'horizon' },
+    { title: '目录', summary: '', content: [], visual: 'compass' },
+    { title: 'AI 正在重写营销的分工方式', summary: '工具替代执行', content: ['投放看人群', '创意靠模型'], visual: 'spark' },
+    { title: '市场规模三年翻倍', summary: '', content: ['2023 年：120 亿', '2024 年：180 亿'], visual: 'growth' },
+    { title: '三层能力模型', summary: '', content: ['数据层：统一资产', '模型层：智能生成'], visual: 'layers' },
+    { title: '关键结论', summary: '', content: ['把时间花在更高价值的判断上'], visual: 'spark' }
+  ];
+
+  it('locks one rendering family per deck and keeps an accent style', () => {
+    const family = resolveDeckStyles({ style: 'auto', topic: 'AI 营销增长', direction: 'auto', seed: 'deck-a' });
+    expect(family.locked).toBe(false);
+    expect(CONCRETE_STYLES).toContain(family.primary);
+    expect(CONCRETE_STYLES).toContain(family.secondary);
+    // The same deck always resolves the same family.
+    const again = resolveDeckStyles({ style: 'auto', topic: 'AI 营销增长', direction: 'auto', seed: 'deck-a' });
+    expect(again.primary).toBe(family.primary);
+    expect(again.secondary).toBe(family.secondary);
+  });
+
+  it('lets an explicit style or combo win over the deck family', () => {
+    expect(resolveDeckStyles({ style: 'duotone', topic: 'AI' }).primary).toBe('duotone');
+    expect(resolveDeckStyles({ style: 'combo:clay,frosted', topic: 'AI' }).locked).toBe(true);
+  });
+
+  it('never repeats the style of the previous page', () => {
+    let previousStyle = '';
+    const styles = [];
+    for (let index = 0; index < techPages.length; index += 1) {
+      const page = techPages[index];
+      const built = buildVisualHtml({
+        theme: THEMES.corporate,
+        page,
+        index,
+        topic: 'AI 营销增长',
+        style: 'auto',
+        previousStyle
+      });
+      styles.push(built.style);
+      expect(built.style).not.toBe(previousStyle);
+      previousStyle = built.style;
+    }
+    expect(new Set(styles).size).toBeGreaterThanOrEqual(3);
+  });
+
+  it('does not collapse a whole deck onto a single style', () => {
+    const styles = new Set();
+    for (let index = 0; index < 10; index += 1) {
+      const built = buildVisualHtml({
+        theme: THEMES.corporate,
+        page: { title: `第 ${index} 页`, content: ['增长与效率提升'] },
+        index,
+        topic: 'AI 营销增长',
+        style: 'auto'
+      });
+      styles.add(built.style);
+    }
+    expect(styles.size).toBeGreaterThanOrEqual(4);
+  });
+
+  it('keeps the explicit outline style untouched', () => {
+    const built = buildVisualHtml({
+      theme: THEMES.corporate,
+      page: techPages[2],
+      index: 2,
+      style: 'duotone',
+      previousStyle: 'duotone'
+    });
+    expect(built.style).toBe('duotone');
+  });
+
+  it('follows the deck topic when a page carries no copy of its own', () => {
+    const tocPage = { title: '目录', summary: '', content: [] };
+    const growthTopic = selectMotif(tocPage, 1, '', '增长与业绩翻倍');
+    const securityTopic = selectMotif(tocPage, 1, '', '安全合规与隐私防护');
+    expect(MOTIF_IDS).toContain(growthTopic);
+    expect(MOTIF_IDS).toContain(securityTopic);
+    expect(growthTopic).not.toBe(securityTopic);
+  });
+
+  it('produces a different artwork for every page of the same deck', () => {
+    const rendered = new Set();
+    let previousMotif = '';
+    let previousStyle = '';
+    for (let index = 0; index < techPages.length; index += 1) {
+      const page = techPages[index];
+      const built = buildVisualHtml({
+        theme: THEMES.corporate,
+        page,
+        index,
+        topic: 'AI 营销增长',
+        style: 'auto',
+        previousMotif,
+        previousStyle
+      });
+      rendered.add(built.html);
+      previousMotif = built.motif;
+      previousStyle = built.style;
+    }
+    expect(rendered.size).toBe(techPages.length);
+  });
+});
+
+describe('content driven composition', () => {
+  it('never repeats the slide copy inside the illustration', () => {
+    const svg = buildVisualSvg({
+      theme: THEMES.corporate,
+      motif: 'flow',
+      seed: 'compose-1',
+      page: { title: '关键举措', content: ['第一步 诊断资产', '第二步 试点验证', '第三步 复制推广'] },
+      topic: '增长方案'
+    });
+    expect(svg).toContain('<svg');
+    expect(svg).not.toContain('诊断资产');
+    expect(svg).not.toContain('试点验证');
+    expect(svg).not.toContain('复制推广');
+  });
+
+  it('turns the page numbers into bars instead of labels', () => {
+    const structure = extractStructure({
+      title: '市场规模',
+      content: ['2023 年：120 亿', '2024 年：180 亿', '2025 年：245 亿']
+    });
+    expect(structure.kind).toBe('bars');
+    expect(structure.series.map((item) => item.value)).toEqual([120, 180, 245]);
+    const svg = buildVisualSvg({
+      theme: THEMES.corporate,
+      motif: 'growth',
+      seed: 'bars-1',
+      page: { title: '市场规模', content: ['2023 年：120 亿', '2024 年：180 亿', '2025 年：245 亿'] }
+    });
+    expect(svg).not.toContain('120 亿');
+    expect(svg).toContain('<rect');
+  });
+
+  it('counts step pages as a path of blocks', () => {
+    const structure = extractStructure({ title: '路径', content: ['第一步', '第二步', '第三步'] });
+    expect(structure.kind).toBe('steps');
+    expect(structure.count).toBe(3);
+  });
+
+  it('rotates the layout so consecutive pages are composed differently', () => {
+    const layouts = [];
+    for (let index = 0; index < 4; index += 1) {
+      layouts.push(selectComposition({ page: { title: `页 ${index}`, content: [] }, index, topic: '主题', seed: 'x' }).layout);
+    }
+    expect(new Set(layouts).size).toBe(4);
+  });
+
+  it('moves the icon badge so it is not the same circle on every page', () => {
+    const first = selectComposition({ page: { title: 'A', content: [] }, index: 0, topic: '主题', seed: 'a' });
+    const second = selectComposition({ page: { title: 'B', content: [] }, index: 1, topic: '主题', seed: 'a' });
+    expect(`${first.badge.x},${first.badge.y},${first.badge.shape}`).not.toBe(`${second.badge.x},${second.badge.y},${second.badge.shape}`);
+    const squircle = renderIconBadge(100, 100, 36, 'rocket', { frameInk: '1A2230', deepA: '0B1220', hot: '38BDF8' }, { shape: 'squircle' });
+    expect(squircle).toContain('<rect');
+  });
+
+  it('matches ASCII icon keywords on word boundaries only', () => {
+    expect(selectIconId({ title: '邮件营销流程', content: ['email 与 detail 字段'] }, 'spark')).not.toBe('cpu');
+    expect(selectIconId({ title: 'AI 算力引擎', content: [] }, 'spark')).toBe('cpu');
+  });
+
+  it('gives the cover a skyline variant so it is not always a sphere', () => {
+    const variants = new Set();
+    for (let i = 0; i < 12; i += 1) {
+      variants.add(buildVisualSvg({ theme: THEMES.corporate, motif: 'horizon', seed: `horizon-${i}` }));
+    }
+    expect(variants.size).toBeGreaterThanOrEqual(3);
+  });
+
+  it('quotes the cover title once and never adds a second topic chip', () => {
+    const cover = buildVisualHtml({
+      theme: THEMES.corporate,
+      page: { title: '2026 AI 营销增长白皮书', summary: '', content: [] },
+      index: 0,
+      topic: 'AI 营销增长',
+      style: 'auto',
+      suppressTopicChip: true
+    });
+    expect(cover.html).toContain('2026 AI 营销增长白皮书');
+    // The cover quotes its title exactly once (no second topic chip).
+    expect((cover.html.match(/2026 AI 营销增长白皮书/g) || []).length).toBe(1);
+    expect((cover.html.match(/乡村|AI 营销增长白皮书<\/text>/g) || []).length).toBe(1);
+  });
+
+  it('keeps the topic out of the artwork but keeps the page title caption', () => {
+    const toc = buildVisualHtml({
+      theme: THEMES.corporate,
+      page: { title: '目录', summary: '', content: [] },
+      index: 1,
+      topic: '乡村小学数字素养课程',
+      style: 'auto',
+      role: 'toc'
+    });
+    expect(toc.html).toContain('目录');
+    expect(toc.html).not.toContain('乡村小学数字素养课程');
   });
 });
 

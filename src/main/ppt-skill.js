@@ -2,7 +2,8 @@
 // slide-copying rules in compact DSL notation, plus adaptive opening/structure
 // strategies driven by scenario Skill and user requirements instead of a rigid
 // "Cover -> TOC -> Chapter" template.
-const { MOTIF_IDS } = require('./visual-art');
+const { describeMotifGuides } = require('./visual-art');
+const { describeDiagramKinds } = require('./diagram-engine');
 
 const CORE_THEORY_SKILL = [
   '【演示文稿理论框架】开头—主体—结尾，结论先行、以上统下、逻辑递进、首尾呼应；每页仅1个论点，标题即结论。',
@@ -97,7 +98,14 @@ const COMPACT_LAYOUT_SKILL = [
 const COMPACT_COPY_RULES = '标题为结论句(≤30字，忌空泛)；summary为一句话核心判断(18-42字，不与标题重复)；content为3-5条完整短句(14-36字，含事实/依据/做法)；notes为口语演讲备注(40-90字)。';
 
 function compactMotifList() {
-  return `visual从 ${MOTIF_IDS.join('/')} 选1个`;
+  // The guide carries the semantic meaning of every motif, so the model picks
+  // a motif that fits the page instead of copying a fixed value from an
+  // example (which used to make every deck look the same).
+  return `visual 从下列母题中选 1 个，必须与本页内容语义匹配：\n${describeMotifGuides()}`;
+}
+
+function compactDiagramList() {
+  return `当页面表达循环、生态、象限、交集、组织拆解、阶段演进、金字塔或支柱关系时，可附带可选字段 "diagram":{"kind":"类型","nodes":[{"title":"短标题","body":"简述"}]}，类型可选：\n${describeDiagramKinds()}`;
 }
 
 function buildChapterRule(pages) {
@@ -115,7 +123,7 @@ module.exports = {
   COMPACT_LAYOUT_SKILL,
   COMPACT_COPY_RULES,
   compactMotifList,
+  compactDiagramList,
   buildChapterRule,
-  selectOpeningStrategy,
   describeStructureSkill
 };

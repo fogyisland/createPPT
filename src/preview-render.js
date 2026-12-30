@@ -505,8 +505,18 @@
     return lightShell(t, d, `<div class="sp-funnel">${bands}</div>`);
   }
 
+  // The diagram is an SVG painted from the same shape list the PPTX uses; it is
+  // laid over the slide in slide-inch coordinates (viewBox 1000 x 562.5).
+  function renderDiagram(d, t) {
+    const shell = lightShell(t, d, '');
+    const cls = d.diagramKind === 'infographic' ? 'sp-diagram sp-diagram-infographic' : 'sp-diagram';
+    const overlay = `<div class="${cls}">${d.diagramSvg || ''}</div>`;
+    return shell.replace(/<\/div>$/, overlay + '</div>');
+  }
+
   function renderContent(d, t, img) {
     switch (d.layout) {
+      case 'diagram': return renderDiagram(d, t);
       case 'section': return renderSection(d, t);
       case 'statement': return renderStatement(d, t);
       case 'stats': return renderStats(d, t);

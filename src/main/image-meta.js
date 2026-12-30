@@ -3,6 +3,7 @@
 // builder needs real pixel dimensions to centre-crop illustrations without
 // stretching them. Unknown or truncated headers return null and the caller
 // falls back to the frame size.
+const { log } = require('./log');
 
 const JPEG_SOF_MARKERS = new Set([
   0xC0, 0xC1, 0xC2, 0xC3, 0xC5, 0xC6, 0xC7, 0xC9, 0xCA, 0xCB, 0xCD, 0xCE, 0xCF
@@ -93,7 +94,7 @@ function getImageDimensions(buffer) {
       return validSize(readWebpSize(buffer));
     }
   } catch (err) {
-    console.warn('Failed to read image dimensions:', err.message);
+    log.warn('Failed to read image dimensions:', err.message);
   }
   return null;
 }

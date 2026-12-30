@@ -161,7 +161,7 @@ function drawSummaryBox(slide, pptx, theme, { x, y, width, summary, height = 0.6
     line: { color: theme.line, width: 0.75 }
   });
   addRect(slide, pptx, { x, y: y + 0.09, w: 0.07, h: height - 0.18, color: theme.primary });
-  const isCompact = width < 5;
+  const isCompact = width < COMPACT_MAX_WIDTH;
   if (!isCompact) {
     slide.addText(themeLabels(theme).summaryLabel, {
       x: x + 0.22, y, w: 0.74, h: height, fontFace: (theme && theme.font) || FONT, fontSize: 9, bold: true,
@@ -180,6 +180,28 @@ function drawSummaryBox(slide, pptx, theme, { x, y, width, summary, height = 0.6
   });
 }
 
+// Vertical budget of the header block. The diagram engine has to place its
+// canvas below the header, so these numbers live here as the single source of
+// truth and are derived from the very inputs addHeader() draws with.
+const HEADER_BOTTOM_PLAIN = 1.72;
+const HEADER_TITLE_Y = 0.52;
+const HEADER_TITLE_H = 0.62;
+const HEADER_TITLE_H_COMPACT = 0.82;
+const HEADER_TITLE_GAP = 0.1;
+const HEADER_SUMMARY_BOX_H = 0.62;
+const HEADER_SUMMARY_PAD = 0.14;
+// Below this width the column is too narrow for the two-line title variant
+// (header) and for the "核心判断" label (summary box).
+const COMPACT_MAX_WIDTH = 5;
+
+// Bottom edge of the header block, in slide inches. `hasSummary` mirrors the
+// branch addHeader() takes, so the caller and the renderer always agree.
+function headerBottom({ width = CONTENT_W, hasSummary = false } = {}) {
+  if (!hasSummary) return HEADER_BOTTOM_PLAIN;
+  const titleH = width < COMPACT_MAX_WIDTH ? HEADER_TITLE_H_COMPACT : HEADER_TITLE_H;
+  return HEADER_TITLE_Y + titleH + HEADER_TITLE_GAP + HEADER_SUMMARY_BOX_H + HEADER_SUMMARY_PAD;
+}
+
 function addHeader(slide, pptx, theme, { title, eyebrow, width = CONTENT_W, titleSize = 25, summary = '' }) {
   const keyMessage = String(summary || '').trim();
   if (!keyMessage) {
@@ -196,25 +218,25 @@ function addHeader(slide, pptx, theme, { title, eyebrow, width = CONTENT_W, titl
     });
     addRect(slide, pptx, { x: MARGIN_X, y: 1.42, w: width, h: 0.008, color: theme.line, objectName: '!!header-rule' });
     addRect(slide, pptx, { x: MARGIN_X, y: 1.4, w: 0.62, h: 0.05, color: theme.primary, objectName: '!!header-bar' });
-    return 1.72;
+    return headerBottom({ width, hasSummary: false });
   }
-  const isCompact = width < 5;
+  const isCompact = width < COMPACT_MAX_WIDTH;
   addRect(slide, pptx, { x: MARGIN_X, y: 0.31, w: 0.15, h: 0.15, color: theme.accentOnLight, objectName: '!!header-accent' });
   slide.addText(eyebrow || '', {
     x: MARGIN_X + 0.28, y: 0.24, w: Math.max(width - 0.28, 1.2), h: 0.28,
     fontFace: (theme && theme.font) || FONT, fontSize: 9.5, color: theme.muted, margin: 0, charSpacing: 1.2, fit: 'shrink'
   });
-  const titleH = isCompact ? 0.82 : 0.62;
+  const titleH = isCompact ? HEADER_TITLE_H_COMPACT : HEADER_TITLE_H;
   const baseSize = isCompact ? Math.min(titleSize, 20) : titleSize;
   const fitted = fitFontSize(title || '', { width, height: titleH, fontSize: baseSize, minSize: 14, lineSpacing: 1.0 });
   slide.addText(title || '', {
-    x: MARGIN_X, y: 0.52, w: width, h: titleH,
+    x: MARGIN_X, y: HEADER_TITLE_Y, w: width, h: titleH,
     fontFace: (theme && theme.font) || FONT, fontSize: fitted, bold: true, charSpacing: -0.3,
     color: theme.ink, margin: 0, valign: 'middle', fit: 'shrink', lineSpacingMultiple: 1.12
   });
-  const boxY = 0.52 + titleH + 0.1;
+  const boxY = HEADER_TITLE_Y + titleH + HEADER_TITLE_GAP;
   drawSummaryBox(slide, pptx, theme, { x: MARGIN_X, y: boxY, width, summary: keyMessage });
-  return boxY + 0.62 + 0.14;
+  return headerBottom({ width, hasSummary: true });
 }
 
 // PptxGenJS computes `cover` cropping from the aspect ratio of the w/h given
@@ -246,12 +268,10 @@ module.exports = {
   SLIDE_H,
   MARGIN_X,
   CONTENT_W,
-  FOOTER_Y,
   FONT,
   FONT_NUM,
   FONT_QUOTE,
   CARD_SHADOW,
-  IMAGE_ASPECT,
   imageFrameWidth,
   pad2,
   pickCoverVariant,
@@ -261,8 +281,8 @@ module.exports = {
   newSlide,
   addFooter,
   addHeader,
+  headerBottom,
   drawSummaryBox,
-  estimateTextLines,
   estimateTextHeight,
   fitFontSize,
   buildImagePlacement,

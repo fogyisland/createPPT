@@ -1,6 +1,7 @@
 // Content parsing shared by the layout picker and renderers. Everything here
 // is a pure string function so the AI outline stays the single source of truth
 // and every decision can be unit-tested without touching pptxgenjs.
+const { isTocTitle } = require('../toc-rules.js');
 
 const METRIC_RE = /^([~约]?\d+(?:\.\d+)?\s*(?:%|％|倍|[xX]|万\+?|亿\+?|\+|项|个|年|人|家|分|秒|天|小时))(?:\s*[|｜:：·\-—]?\s*)(.+)$/;
 const SECTION_RE = /^(第\s*[一二三四五六七八九十百\d]+\s*(部分|章|节)|part\s*\d+|chapter\s*\d+)/i;
@@ -257,8 +258,7 @@ function isClosingTitle(title) {
 
 function isTocPage(page) {
   if (!page || typeof page !== 'object') return false;
-  const text = String(page.title || '').trim();
-  return /^(?:目录|议程|contents|agenda|table\s+of\s+contents)$/i.test(text);
+  return isTocTitle(page.title);
 }
 
 function buildFallbackNotes(page, kind, labels = null) {
@@ -274,22 +274,18 @@ function buildFallbackNotes(page, kind, labels = null) {
 }
 
 module.exports = {
-  parseChineseNumber,
   sectionNumberFromTitle,
   isSectionTitle,
   isClosingTitle,
   isTocPage,
   stripSectionPrefix,
-  stripListPrefix,
   normalizeItems,
   parseMetric,
   parseChartRow,
   parseChartSeries,
   detectChartKind,
   parseTable,
-  splitStep,
   parseSteps,
-  splitCompareItem,
   parseCompare,
   splitPointPrefix,
   parseTimeline,

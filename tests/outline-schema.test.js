@@ -107,4 +107,25 @@ describe('outline plan normalisation', () => {
     expect(content.title).toBe('批量');
     expect(repairs.some((r) => r.includes(`超过 ${MAX_PAGES} 页上限`))).toBe(true);
   });
+
+  it('preserves valid diagram specs and drops invalid ones', () => {
+    const valid = normalizePage({
+      title: '增长飞轮',
+      content: ['A：1', 'B：2', 'C：3'],
+      diagram: { kind: 'cycle', center: '增长', nodes: ['A：1', 'B：2', 'C：3'] }
+    }, 1, []);
+    expect(valid.diagram).toEqual({
+      kind: 'cycle',
+      variant: '',
+      center: '增长',
+      nodes: [{ title: 'A', body: '1' }, { title: 'B', body: '2' }, { title: 'C', body: '3' }]
+    });
+
+    const invalid = normalizePage({
+      title: '普通页',
+      content: ['要点'],
+      diagram: { kind: 'nonexistent' }
+    }, 1, []);
+    expect(invalid.diagram).toBeUndefined();
+  });
 });

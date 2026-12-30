@@ -2,6 +2,7 @@
 // store and the exporter need the pixels to survive a gateway URL expiring, so
 // remote illustrations are downloaded and re-encoded as local JPEG data URLs.
 // Electron's nativeImage does the decoding/resizing without extra dependencies.
+const { log } = require('./log');
 const { CANVAS_ASPECT } = require('./visual-art');
 const DEFAULT_TIMEOUT_MS = 30000;
 const MAX_IMAGE_BYTES = 15 * 1024 * 1024;
@@ -112,14 +113,13 @@ async function localizeImage(url, options = {}) {
     return { imageUrl: dataUrl, localized: true, sourceUrl: source };
   } catch (err) {
     const warning = err && err.message ? err.message : String(err);
-    console.warn(`云端配图本地化失败，保留远程地址: ${warning}`);
+    log.warn(`云端配图本地化失败，保留远程地址: ${warning}`);
     return { imageUrl: source, localized: false, sourceUrl: source, warning };
   }
 }
 
 module.exports = {
   MAX_IMAGE_BYTES,
-  MAX_EDGE,
   TARGET_ASPECT: CANVAS_ASPECT,
   isRemoteImageUrl,
   downloadImageBuffer,

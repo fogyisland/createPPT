@@ -75,3 +75,62 @@ describe('draft store', () => {
     expect(isValidDraft({ content: { outline: [{ title: 'x' }] } })).toBe(true);
   });
 });
+
+describe('draft store illustrations', () => {
+  const PNG_1PX = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+
+  it('stores an illustration as its own file and reads it back', () => {
+    const dir = makeTempDir();
+    const store = createDraftStore({ filePath: path.join(dir, 'draft.json') });
+    const name = store.saveImage(PNG_1PX);
+    expect(name).toMatch(/^[a-f0-9]{40}\.png$/);
+    expect(fs.existsSync(path.join(store.imageDir, name))).toBe(true);
+    expect(store.readImage(name)).toBe(PNG_1PX);
+  });
+
+  it('gives the same picture the same name and never writes it twice', () => {
+    const dir = makeTempDir();
+    const store = createDraftStore({ filePath: path.join(dir, 'draft.json') });
+    const first = store.saveImage(PNG_1PX);
+    const mtime = fs.statSync(path.join(store.imageDir, first)).mtimeMs;
+    const second = store.saveImage(PNG_1PX);
+    expect(second).toBe(first);
+    expect(fs.statSync(path.join(store.imageDir, first)).mtimeMs).toBe(mtime);
+  });
+
+  it('keeps the draft document small by referencing the pictures', () => {
+    const dir = makeTempDir();
+    const filePath = path.join(dir, 'draft.json');
+    const store = createDraftStore({ filePath });
+    const name = store.saveImage(PNG_1PX);
+    const result = store.save(sampleDraft({ images: {}, imageRefs: { 0: name } }));
+    expect(result.saved).toBe(true);
+    expect(result.bytes).toBeLessThan(2048);
+    expect(store.load().imageRefs).toEqual({ 0: name });
+  });
+
+  it('removes pictures the draft no longer references', () => {
+    const dir = makeTempDir();
+    const store = createDraftStore({ filePath: path.join(dir, 'draft.json') });
+    const kept = store.saveImage(PNG_1PX);
+    const dropped = store.saveImage(PNG_1PX.replace('iVBOR', 'iVBoR'));
+    expect(fs.existsSync(path.join(store.imageDir, dropped))).toBe(true);
+    store.save(sampleDraft({ images: {}, imageRefs: { 0: kept } }));
+    expect(fs.existsSync(path.join(store.imageDir, kept))).toBe(true);
+    expect(fs.existsSync(path.join(store.imageDir, dropped))).toBe(false);
+  });
+
+  it('refuses a file name that would escape the illustration folder', () => {
+    const dir = makeTempDir();
+    const store = createDraftStore({ filePath: path.join(dir, 'draft.json') });
+    expect(() => store.readImage('../../settings.json')).toThrow('非法');
+    expect(() => store.readImage('not-a-hash.png')).toThrow('非法');
+  });
+
+  it('rejects a payload that is not an image data URL', () => {
+    const dir = makeTempDir();
+    const store = createDraftStore({ filePath: path.join(dir, 'draft.json') });
+    expect(() => store.saveImage('not-a-data-url')).toThrow('data URL');
+    expect(() => store.saveImage('data:text/plain;base64,AAAA')).toThrow('不支持');
+  });
+});

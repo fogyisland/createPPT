@@ -65,6 +65,18 @@ ipcMain.handle('save-draft', async (event, draft) => {
   return { success: true, saved: true, droppedImages: false };
 });
 ipcMain.handle('clear-draft', async () => ({ success: true }));
+// The draft keeps its illustrations as separate files and only references
+// them, so the smoke test has to stand in for both halves of that pair.
+const savedDraftImages = new Map();
+ipcMain.handle('save-draft-image', async (event, dataUrl) => {
+  const name = `smoke-${savedDraftImages.size}.png`;
+  savedDraftImages.set(name, dataUrl);
+  return { success: true, name };
+});
+ipcMain.handle('read-draft-image', async (event, name) => ({
+  success: savedDraftImages.has(name),
+  dataUrl: savedDraftImages.get(name) || ''
+}));
 ipcMain.handle('export-outline', async (event, params) => {
   exportCalls.push(params);
   return { success: true, output: `E:/tmp/outline.${params.format}` };
@@ -86,8 +98,14 @@ ipcMain.handle('import-outline', async () => {
 });
 ipcMain.handle('render-visual', async (event, params) => {
   await sleep(220);
-  return { success: true, dataUrl: TINY_PNG, motif: params.motif || 'horizon' };
+  return { success: true, dataUrl: TINY_PNG, motif: params.motif || 'horizon', style: params.style || 'studio3d' };
 });
+ipcMain.handle('resolve-deck-styles', async () => ({
+  success: true,
+  primary: 'studio3d',
+  secondary: 'neon',
+  locked: false
+}));
 ipcMain.handle('generate-image', async () => ({ success: false, error: 'cloud disabled in smoke' }));
 ipcMain.handle('cancel-request', async (event, requestId) => {
   cancelCalls.push(requestId);
@@ -174,6 +192,15 @@ async function runChecks(win) {
   // Draft autosave debounce should fire after ~0.9s.
   await sleep(1300);
   if (draftCalls.length === 0) failures.push('draft never autosaved');
+  // The draft must reference its illustrations instead of embedding them: the
+  // inline form used to push megabytes of base64 through every autosave.
+  const lastDraft = draftCalls[draftCalls.length - 1];
+  if (lastDraft && lastDraft.images && Object.keys(lastDraft.images).length) {
+    failures.push('draft still embeds inline images');
+  }
+  if (lastDraft && (!lastDraft.imageRefs || !Object.keys(lastDraft.imageRefs).length)) {
+    failures.push('draft lost its image references');
+  }
   state = await readState();
   if (!state.draftHint.includes('草稿已自动保存')) failures.push(`draft hint: ${state.draftHint}`);
 

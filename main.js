@@ -5,7 +5,9 @@ const { applyCsp } = require('./src/main/csp');
 const { register: registerIpcHandlers } = require('./src/main/ipc-handlers');
 const { disposeVisualRenderer } = require('./src/main/visual-renderer');
 const { disposeExportWindow } = require('./src/main/export-service');
+const { fileUrlOf, isSameFileUrl } = require('./src/main/url-guard');
 const { createLogger } = require('./src/main/logger');
+const { log, setLogger } = require('./src/main/log');
 const {
   DEFAULT_WINDOW, loadWindowState, saveWindowState, fitWindowState, captureWindowState
 } = require('./src/main/window-state');
@@ -92,7 +94,7 @@ function showSplashScreen() {
     });
     splash.loadFile(splashUrl()).catch((err) => {
       clearTimeout(fallbackTimer);
-      logger?.error('加载启动画面失败:', err.message || err);
+      log.error('加载启动画面失败:', err.message || err);
       closeSplashWindow();
       finish();
     });
@@ -121,7 +123,7 @@ function saveCurrentWindowState() {
   try {
     saveWindowState(windowStatePath, captureWindowState(mainWindow), fs);
   } catch (err) {
-    logger?.error('保存窗口状态失败:', err.message || err);
+    log.error('保存窗口状态失败:', err.message || err);
   }
 }
 
@@ -145,16 +147,27 @@ async function createWindow({ withSplash = false } = {}) {
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
-      nodeIntegration: false
+      nodeIntegration: false,
+      sandbox: true
     }
   });
   mainWindow = win;
   const shouldMaximize = Boolean(state.isMaximized);
 
+  // The preload exposes get-settings, which returns the decrypted API key, so
+  // the main window must never be able to point at a foreign origin: only the
+  // app's own index.html may be loaded and popups are refused outright.
+  const appUrl = fileUrlOf(rendererUrl());
+  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  win.webContents.on('will-navigate', (event, url) => {
+    if (!isSameFileUrl(url, appUrl)) event.preventDefault();
+  });
+  win.webContents.on('will-attach-webview', (event) => event.preventDefault());
+
   win.on('close', saveCurrentWindowState);
   win.once('ready-to-show', () => revealMainWindow(win, { maximize: shouldMaximize }));
   win.loadFile(rendererUrl()).catch((err) => {
-    logger?.error('加载主界面失败:', err.message || err);
+    log.error('加载主界面失败:', err.message || err);
     revealMainWindow(win, { maximize: shouldMaximize });
   });
   win.on('closed', () => {
@@ -182,22 +195,23 @@ function setupLogging() {
     console.error('Failed to initialise file logger:', err.message || err);
     logger = null;
   }
+  // From here on every main-process module logs into the file as well.
+  setLogger(logger);
   if (logger) {
     logger.info(`启动 ${app.getName()} ${app.getVersion()} (${process.platform}/${process.arch})`);
   }
   process.on('uncaughtException', (err) => {
-    logger?.error('uncaughtException:', err);
-    console.error('uncaughtException:', err);
+    log.error('uncaughtException:', err);
   });
   process.on('unhandledRejection', (reason) => {
-    logger?.error('unhandledRejection:', reason);
+    log.error('unhandledRejection:', reason);
   });
 }
 
 function startAutoUpdater() {
   updater = createUpdater({ app, logger, dialog });
   if (!updater.enabled) return;
-  updater.check().catch((err) => logger?.error('自动更新检查异常:', err.message || err));
+  updater.check().catch((err) => log.error('自动更新检查异常:', err.message || err));
 }
 
 async function bootstrap() {
@@ -221,7 +235,7 @@ if (!app.requestSingleInstanceLock()) {
   });
 
   app.whenReady().then(bootstrap).catch((err) => {
-    logger?.error('启动失败:', err);
+    log.error('启动失败:', err);
     console.error('Bootstrap failed:', err);
   });
 

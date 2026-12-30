@@ -1,10 +1,15 @@
 // Window geometry persistence + screen sanity checks. Bounds saved on one
 // monitor setup can end up off-screen after a display is unplugged, so every
 // loaded state is fitted back into the currently available work areas.
+const { log } = require('./log');
 const fsDefault = require('fs');
 const path = require('path');
 
-const DEFAULT_WINDOW = { width: 1240, height: 820, minWidth: 960, minHeight: 640 };
+// The narrow end of the range is what the responsive breakpoints in
+// styles.css (980 / 860 / 720 px) are built for: a 1366x768 laptop at 150%
+// scaling only offers ~910 CSS pixels, so a 960 px floor would have squeezed
+// the window past the point the layout can use.
+const DEFAULT_WINDOW = { width: 1240, height: 820, minWidth: 720, minHeight: 560 };
 const MIN_VISIBLE_WIDTH = 120;
 const MIN_VISIBLE_HEIGHT = 48;
 
@@ -34,7 +39,7 @@ function loadWindowState(filePath, fsImpl = fsDefault) {
     if (keys.length === 0) return {};
     return state;
   } catch (err) {
-    console.warn(`Failed to read window state ${filePath}, using defaults:`, err.message || err);
+    log.warn(`Failed to read window state ${filePath}, using defaults:`, err.message || err);
     return {};
   }
 }
@@ -111,7 +116,7 @@ function captureWindowState(win) {
       isMaximized: typeof win.isMaximized === 'function' ? win.isMaximized() : false
     });
   } catch (err) {
-    console.warn('Failed to capture window state:', err.message || err);
+    log.warn('Failed to capture window state:', err.message || err);
     return {};
   }
 }

@@ -67,8 +67,5 @@ function extractDocumentText(filePath) {
 }
 
 module.exports = {
-  MAX_DOCUMENT_BYTES,
-  MAX_EXTRACTED_CHARS,
-  SUPPORTED_KINDS,
   extractDocumentText
 };

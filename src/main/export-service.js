@@ -1,10 +1,11 @@
 // PDF / PNG export. Reuses the live 16:9 preview markup inside a hidden
 // Chromium window: one slide per capturePage() for PNG, all slides stacked for
 // printToPDF(). No extra rendering library is needed.
+const { log } = require('./log');
 const fs = require('fs');
 const path = require('path');
-const { pathToFileURL } = require('url');
 const { buildPreviewModel } = require('./slide-preview');
+const { fileUrlOf, isSameFileUrl } = require('./url-guard');
 
 let worker = null;
 let workerReady = false;
@@ -65,29 +66,17 @@ function resolveExportImages(images) {
       const mime = MIME_BY_EXT[path.extname(value).toLowerCase()] || 'image/png';
       resolved[key] = `data:${mime};base64,${fs.readFileSync(value).toString('base64')}`;
     } catch (err) {
-      console.warn(`Export image skipped (${key}): ${err.message || err}`);
+      log.warn(`Export image skipped (${key}): ${err.message || err}`);
     }
   });
   return resolved;
 }
 
-function buildExportPayload({ content, themeId, customPrimary, customTheme, themeMode = 'light', topic, images, language } = {}) {
+function buildExportPayload({ content, themeId, customPrimary, customTheme, themeMode = 'light', topic, images, language, diagramStyle = 'clean' } = {}) {
   const imageIndexes = Object.keys(images || {}).map(Number).filter(Number.isFinite);
-  const model = buildPreviewModel({ content, themeId, customPrimary, customTheme, themeMode, topic, imageIndexes, language });
+  const model = buildPreviewModel({ content, themeId, customPrimary, customTheme, themeMode, topic, imageIndexes, language, diagramStyle });
   if (!model.slides.length) throw new Error('大纲为空，无法导出');
   return { model, images: resolveExportImages(images) };
-}
-
-// Electron reports file URLs from loadFile with Windows backslashes while
-// pathToFileURL uses forward slashes; normalise both sides before comparing.
-function normalizeFileUrl(value) {
-  let decoded = String(value || '').split('#')[0];
-  try {
-    decoded = decodeURIComponent(decoded);
-  } catch (err) {
-    console.warn(`Export url decode skipped: ${err.message || err}`);
-  }
-  return decoded.replace(/\\/g, '/').toLowerCase();
 }
 
 function createExportWindow(pageFile) {
@@ -108,13 +97,13 @@ function createExportWindow(pageFile) {
       paintWhenInitiallyHidden: true
     }
   });
-  const allowedUrl = normalizeFileUrl(pathToFileURL(pageFile).href);
+  const allowedUrl = fileUrlOf(pageFile);
   win.webContents.setAudioMuted(true);
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   // Electron 28 also emits will-navigate for programmatic loadFile, so allow
   // only the export page itself and reject every other navigation.
   win.webContents.on('will-navigate', (event, url) => {
-    if (normalizeFileUrl(url) !== allowedUrl) event.preventDefault();
+    if (!isSameFileUrl(url, allowedUrl)) event.preventDefault();
   });
   return win;
 }
@@ -175,7 +164,9 @@ async function exportPng({ payload, filePath, sendProgress }) {
       `第 ${i + 1} 页截图超时`
     );
     if (!image || image.isEmpty()) throw new Error(`第 ${i + 1} 页导出结果为空`);
-    fs.writeFileSync(outputs[i], image.toPNG());
+    // Written asynchronously: a sync write per slide blocks the main process
+    // while the PNG is flushed to disk.
+    await fs.promises.writeFile(outputs[i], image.toPNG());
     if (sendProgress) {
       sendProgress(Math.round(((i + 1) / count) * 100), `正在导出第 ${i + 1}/${count} 页图片...`);
     }
@@ -203,7 +194,7 @@ async function exportPdf({ payload, filePath, sendProgress }) {
     'PDF 生成超时'
   );
   if (!pdf || pdf.length === 0) throw new Error('PDF 导出结果为空');
-  fs.writeFileSync(filePath, pdf);
+  await fs.promises.writeFile(filePath, pdf);
   return { success: true, output: filePath, outputs: [filePath], count: payload.model.slides.length };
 }
 
@@ -220,8 +211,6 @@ async function exportDeck({ format, filePath, payload, sendProgress }) {
 }
 
 module.exports = {
-  EXPORT_WIDTH,
-  EXPORT_HEIGHT,
   buildPngPaths,
   resolveExportImages,
   buildExportPayload,

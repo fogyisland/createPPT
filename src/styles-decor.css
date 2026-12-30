@@ -1,0 +1,448 @@
+/* The live 16:9 slide preview: poster variants, timeline, layered stack,
+bento, funnel and the semantic diagram overlay. Also carries the editor's
+revision row and the style picker modal. */
+
+/* Cover poster variants */
+.sp-cover-bleed .sp-cover-copy,
+.sp-cover-band .sp-cover-copy {
+  right: 16cqw;
+}
+
+.sp-cover-bleed .sp-cover-title {
+  font-size: 5cqw;
+  max-height: 13.6cqw;
+}
+
+.sp-cover-bleed .sp-cover-meta {
+  bottom: 4.2cqw;
+}
+
+.sp-cover-blob-a,
+.sp-cover-blob-b,
+.sp-cover-blob-c {
+  position: absolute;
+  display: block;
+  border-radius: 50%;
+}
+
+.sp-cover-blob-a { right: -13cqw; top: -16cqw; width: 54cqw; height: 54cqw; opacity: 0.16; }
+.sp-cover-blob-b { right: 5cqw; top: 22cqw; width: 33cqw; height: 33cqw; opacity: 0.42; }
+.sp-cover-blob-c { right: 19cqw; top: 7cqw; width: 10cqw; height: 10cqw; opacity: 0.7; }
+
+.sp-cover-band .sp-cover-title {
+  font-size: 5.2cqw;
+  max-height: 13cqw;
+}
+
+.sp-cover-band-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: block;
+  height: 10.5cqw;
+}
+
+.sp-cover-band-rule {
+  position: absolute;
+  left: 8.8cqw;
+  bottom: 7.9cqw;
+  display: block;
+  width: 4.2cqw;
+  height: 0.55cqw;
+}
+
+.sp-cover-band-meta {
+  bottom: 3.5cqw;
+  font-weight: 700;
+}
+
+.sp-cover-band-e1,
+.sp-cover-band-e2 {
+  position: absolute;
+  display: block;
+  border-radius: 50%;
+}
+
+.sp-cover-band-e1 { left: 74cqw; top: 6.5cqw; width: 19cqw; height: 19cqw; opacity: 0.5; }
+.sp-cover-band-e2 { left: 83.5cqw; top: 16cqw; width: 9cqw; height: 9cqw; opacity: 0.85; }
+
+/* Timeline */
+.sp-tl {
+  position: relative;
+  display: grid;
+  gap: 2.2cqw;
+  height: 100%;
+}
+
+.sp-tl-track,
+.sp-tl-track-accent {
+  position: absolute;
+  top: 5.05cqw;
+  display: block;
+  height: 0.3cqw;
+}
+
+.sp-tl-track {
+  left: 1.6cqw;
+  right: calc((100% - (var(--tl-cols, 1) - 1) * 2.2cqw) / var(--tl-cols, 1) - 1.6cqw);
+}
+
+.sp-tl-track-accent {
+  left: 1.6cqw;
+  width: 5cqw;
+}
+
+.sp-tl-col {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.sp-tl-label {
+  height: 2.2cqw;
+  font-family: var(--font-num), var(--font-sans);
+  font-size: 1.4cqw;
+  font-weight: 700;
+  line-height: 1.5;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sp-tl-node {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-top: 1.35cqw;
+  width: 3.2cqw;
+  height: 3.2cqw;
+  border-radius: 50%;
+  font-family: var(--font-num), var(--font-sans);
+  font-size: 1.2cqw;
+  font-weight: 800;
+}
+
+.sp-tl-dash {
+  display: block;
+  margin-top: 2.4cqw;
+  width: 2.8cqw;
+  height: 0.45cqw;
+}
+
+.sp-tl-body {
+  margin-top: 1.1cqw;
+  font-size: 1.5cqw;
+  line-height: 1.5;
+  overflow: hidden;
+}
+
+/* Layered architecture stack */
+.sp-layers {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 1.1cqw;
+  height: 100%;
+}
+
+.sp-layer {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 1.4cqw;
+  padding: 1.35cqw 1.6cqw 1.35cqw 1.9cqw;
+  border: 0.1cqw solid transparent;
+  border-radius: 0.7cqw;
+  min-height: 4.4cqw;
+  overflow: hidden;
+}
+
+.sp-layer-accent {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 0.55cqw;
+}
+
+.sp-layer-label {
+  width: 17%;
+  flex: none;
+  font-size: 1.6cqw;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sp-layer-rule {
+  width: 0.1cqw;
+  align-self: stretch;
+  flex: none;
+}
+
+.sp-layer-body {
+  flex: 1;
+  min-width: 0;
+  font-size: 1.45cqw;
+  line-height: 1.45;
+}
+
+/* Asymmetric bento grid */
+.sp-bento {
+  display: grid;
+  grid-template-columns: 1.05fr 1.2fr;
+  gap: 1.3cqw;
+  height: 100%;
+}
+
+.sp-bento-hero {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 2.2cqw 2cqw;
+  border-radius: 1cqw;
+  overflow: hidden;
+}
+
+.sp-bento-hero-label {
+  margin-top: 1.6cqw;
+  font-size: 2.6cqw;
+  font-weight: 800;
+  line-height: 1.25;
+}
+
+.sp-bento-hero-body {
+  margin-top: 1.3cqw;
+  font-size: 1.65cqw;
+  line-height: 1.5;
+  overflow: hidden;
+}
+
+.sp-bento-rest {
+  display: grid;
+  gap: 1.3cqw;
+  min-width: 0;
+}
+
+.sp-bento-cell {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 1.4cqw 1.5cqw;
+  border: 0.1cqw solid transparent;
+  border-radius: 0.9cqw;
+  overflow: hidden;
+}
+
+.sp-bento-cell .sp-dash {
+  width: 3.4cqw;
+  height: 0.46cqw;
+}
+
+.sp-bento-label {
+  margin-top: 0.8cqw;
+  font-size: 1.5cqw;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.sp-bento-body {
+  margin-top: 0.5cqw;
+  font-size: 1.3cqw;
+  line-height: 1.45;
+  overflow: hidden;
+}
+
+/* Funnel / pyramid */
+.sp-funnel {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 0.9cqw;
+  height: 100%;
+}
+
+.sp-funnel-row {
+  display: flex;
+  justify-content: center;
+}
+
+.sp-funnel-band {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 1.2cqw;
+  min-width: 0;
+  padding: 1.2cqw 2cqw;
+  border-radius: 0.6cqw;
+  font-size: 1.5cqw;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.sp-funnel-band b {
+  font-family: var(--font-num), var(--font-sans);
+}
+
+/* Frameless cards & bullets (P0 micro-typography) */
+.sp-point-prefix {
+  font-weight: 700;
+}
+
+.sp-grid-cards-frameless {
+  gap: 2.2cqw;
+}
+
+.sp-card-frameless {
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  padding: 0.6cqw 0 0.6cqw 0;
+  overflow: visible;
+}
+
+.sp-card-frameless + .sp-card-frameless {
+  border-left: 0.1cqw solid transparent;
+  padding-left: 2cqw;
+}
+
+.sp-bullets-frameless {
+  gap: 0;
+}
+
+.sp-bullet-frameless {
+  background: transparent;
+  border: 0;
+  border-bottom: 0.1cqw solid transparent;
+  border-radius: 0;
+  padding: 1.4cqw 0;
+  gap: 1cqw;
+}
+
+.sp-bullet-frameless:last-child {
+  border-bottom: 0;
+}
+
+.sp-bullet-num {
+  width: 3.2cqw;
+  flex: none;
+  font-family: var(--font-num), var(--font-sans);
+  font-size: 1.55cqw;
+  font-weight: 700;
+  line-height: 1;
+}
+
+/* Per-page AI revision row */
+.revise-row {
+  display: flex;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.revise-row .form-control {
+  flex: 1;
+  min-width: 0;
+  margin-bottom: 0;
+  padding: 6px 8px;
+  font-size: 12px;
+  border-radius: 8px;
+}
+
+.revise-row .btn {
+  flex: none;
+  padding: 5px 10px;
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+/* Visual style combo picker modal */
+.style-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.style-preset-btn {
+  border: 1px solid rgba(15, 23, 42, 0.14);
+  background: #fff;
+  color: #1e293b;
+  border-radius: 999px;
+  padding: 5px 12px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.style-preset-btn:hover,
+.style-preset-btn.active {
+  border-color: var(--accent, #0288D1);
+  background: var(--accent-soft, rgba(2, 136, 209, 0.12));
+  color: var(--accent-strong, #01579B);
+}
+
+.style-group-block {
+  margin-bottom: 14px;
+}
+
+.style-group-title {
+  font-size: 12px;
+  font-weight: 700;
+  color: #475569;
+  margin-bottom: 8px;
+  letter-spacing: 0.03em;
+}
+
+.style-cards-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(175px, 1fr));
+  gap: 8px;
+}
+
+.style-card-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  text-align: left;
+  gap: 3px;
+  padding: 9px 11px;
+  border-radius: 10px;
+  border: 1.5px solid rgba(15, 23, 42, 0.12);
+  background: #ffffff;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.style-card-btn:hover {
+  border-color: var(--accent, #0288D1);
+}
+
+.style-card-btn.active {
+  border-color: var(--accent, #0288D1);
+  background: var(--accent-soft, rgba(2, 136, 209, 0.12));
+}
+
+.style-card-name {
+  font-size: 13px;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.style-card-desc {
+  font-size: 11px;
+  color: #64748b;
+  line-height: 1.35;
+}
+
+/* Semantic diagrams: SVG overlay in slide-inch coordinates */
+.sp-diagram { position: absolute; inset: 0; pointer-events: none; }
+.sp-diagram svg { display: block; width: 100%; height: 100%; }
+.sp-diagram.sp-diagram-infographic { left: 7%; right: 7%; top: 31.5%; bottom: 11%; }
+.sp-has-summary .sp-diagram.sp-diagram-infographic { top: 36.5%; }

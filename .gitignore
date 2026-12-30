@@ -35,3 +35,6 @@ Thumbs.db
 
 # Claude Code local config (per-user)
 .claude/settings.local.json
+
+# Cloned reference repos
+.ref/
