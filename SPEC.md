@@ -63,6 +63,19 @@
 语义版式（时间线 / 分层架构 / 非对称 Bento / 漏斗金字塔）渲染位于 `slide-layouts-semantic.js`，解析函数 `parseTimeline / parseLayerStack / parseBento / parseFunnel` 位于 `slide-content.js`；封面按标题哈希确定性选取 `split / bleed / band` 三种变体（有封面配图强制 `split`），`image` 无 `summary` 时使用 `bleed` 满出血 + 半透明大序号。
 `slide-preview.js` 的 `contentDescriptor` 与 `slide-layouts.js` / `slide-layouts-extra.js` / `slide-layouts-semantic.js` 的渲染必须同步扩展；`preview-render.js` 只负责把描述符画成 16:9 HTML，不重复版式判断。版式文案通过 `theme.labels`（`deck-labels.js`）按内容语言取词，`preview-render.js` 仅保留中文兜底常量。
 
+### 6.1 字号自适应与溢出判断
+
+`slide-kit.js` 的 `estimateTextLines` 按**真实换行规则**估算行数：拉丁单词不可断开，整词换行；CJK 字符可任意断行；
+估算同时计入粗体（×1.05）与字距（`charSpacing`，磅）。`fitFontSize` 在此基础上逐级缩小字号直到放得下，
+但不低于调用方给的 `minSize`（正文 11pt）。
+
+早先的实现用"总宽度 ÷ 框宽"估算，等于假设完美装填；英文长词不能断行时真实行数更多，
+旧算法因此**低估**行数 —— 中英混排的窄栏（卡片、图注）恰恰是最容易溢出的地方。
+新实现在 2.2 英寸栏宽下对纯英文段落多算 1 行，与渲染结果一致。
+
+`slide-qa.js` 另有一条溢出审计：要点在最小字号下仍高于要点区高度（约 3.2 英寸）时给出告警，
+让用户在导出前就知道这一页放不下。
+
 ## 7. 主题系统
 
 - 19 套内置主题（corporate / midnight / emerald / forest / minimal / nordic / peach / lavender / gradient / sunset / ocean / coral / gold / burgundy / slate / teal / mango / violet / mint）

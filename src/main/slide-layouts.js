@@ -141,7 +141,7 @@ function renderCoverSplit(pptx, theme, { title, subtitle, meta, image }) {
 
   const headline = title || themeLabels(theme).defaultDeckTitle;
   const titleSize = fitFontSize(headline, {
-    width: 4.25, height: 1.92, fontSize: coverTitleSize(headline), minSize: 20, lineSpacing: 1.1
+    width: 4.25, height: 1.92, fontSize: coverTitleSize(headline), minSize: 20, lineSpacing: 1.1, bold: true
   });
   slide.addText(headline, {
     x: 0.85, y: 1.52, w: 4.25, h: 1.92, fontFace: (theme && theme.font) || FONT, fontSize: titleSize,
@@ -177,7 +177,7 @@ function renderCoverBleed(pptx, theme, { title, subtitle, meta }) {
   });
   const headline = title || themeLabels(theme).defaultDeckTitle;
   const titleSize = fitFontSize(headline, {
-    width: 6.4, height: 2.0, fontSize: coverTitleSize(headline), minSize: 20, lineSpacing: 1.1
+    width: 6.4, height: 2.0, fontSize: coverTitleSize(headline), minSize: 20, lineSpacing: 1.1, bold: true
   });
   slide.addText(headline, {
     x: 0.85, y: 1.52, w: 6.4, h: 2.0, fontFace: (theme && theme.font) || FONT, fontSize: titleSize,
@@ -213,7 +213,7 @@ function renderCoverBand(pptx, theme, { title, subtitle, meta }) {
   });
   const headline = title || themeLabels(theme).defaultDeckTitle;
   const titleSize = fitFontSize(headline, {
-    width: 6.8, height: 1.72, fontSize: coverTitleSize(headline), minSize: 20, lineSpacing: 1.08
+    width: 6.8, height: 1.72, fontSize: coverTitleSize(headline), minSize: 20, lineSpacing: 1.08, bold: true
   });
   slide.addText(headline, {
     x: 0.85, y: 1.52, w: 6.8, h: 1.72, fontFace: (theme && theme.font) || FONT, fontSize: titleSize,

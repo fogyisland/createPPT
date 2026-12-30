@@ -4,6 +4,7 @@
 // truncated bullets, hollow pages with nothing but a title).
 const { normalizeItems, isSectionTitle, isClosingTitle, isTocPage } = require('./slide-content');
 const { selectContentLayout } = require('./slide-layouts');
+const { estimateTextHeight } = require('./slide-kit');
 
 const PLACEHOLDER_RE = /(TODO|TBD|lorem ipsum|待补充|待完善|此处填写|请输入|示例文本|xxx)/i;
 const TITLE_LIMIT = 34;
@@ -24,6 +25,28 @@ const DEFAULT_PAGE_TEXT_LIMIT = PAGE_TEXT_LIMITS.standard;
 
 function pageTextLimit(density) {
   return PAGE_TEXT_LIMITS[density] || DEFAULT_PAGE_TEXT_LIMIT;
+}
+
+// Whether the bullets still fit their box at the smallest allowed font size.
+// The layout shrinks the type until it fits, so a page that does not fit even
+// at the minimum size will overflow in the exported file - worth telling the
+// user before the export, not after.
+const BULLET_BOX_WIDTH = 6.9;
+const BULLET_MIN_SIZE = 11;
+const BULLET_LINE_SPACING = 1.15;
+
+function auditOverflow(index, items, warnings) {
+  if (items.length === 0) return;
+  const needed = items.reduce((sum, item) => {
+    const height = estimateTextHeight(item, BULLET_MIN_SIZE, BULLET_BOX_WIDTH, BULLET_LINE_SPACING);
+    return sum + Math.max(height, 0.22);
+  }, 0);
+  // The bullet area is roughly 3.2 inches tall; a little slack is allowed
+  // because the layout also uses the room for the separators between rows.
+  const available = 3.2;
+  if (needed > available) {
+    warnings.push(`第 ${index + 1} 页要点过多，即使缩到最小字号也放不下（约需 ${needed.toFixed(1)} 英寸，可用 ${available} 英寸），建议拆成两页或精简文字`);
+  }
 }
 
 function auditSummary(page, index, title, warnings) {
@@ -62,6 +85,7 @@ function auditBody(index, title, items, warnings, textLimit) {
   if (total > textLimit) {
     warnings.push(`${label}正文过长（合计 ${total} 字），超出当前密度上限 ${textLimit} 字，建议合并或精简要点`);
   }
+  auditOverflow(index, items, warnings);
 }
 
 function auditPage(page, index, warnings, isContentPage = false, textLimit = DEFAULT_PAGE_TEXT_LIMIT) {

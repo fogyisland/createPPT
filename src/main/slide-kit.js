@@ -118,29 +118,79 @@ function charWidthEm(ch) {
   return 0.52;
 }
 
-function estimateTextLines(text, fontSize, widthIn) {
+// A Latin word cannot break in the middle, so it travels as one unit; a CJK
+// character may break anywhere. Packing whole words into a line is what makes
+// the line count match what a renderer produces: dividing the total width by
+// the box width assumes perfect packing and therefore under-counts the lines
+// of a mixed Chinese/English paragraph.
+const WORD_CHAR_RE = /[A-Za-z0-9@#$%&'’.,:;!?()[\]“”‘’-]/;
+
+function breakUnits(paragraph) {
+  const units = [];
+  let word = '';
+  let wordWidth = 0;
+  const flush = () => {
+    if (!word) return;
+    units.push({ width: wordWidth, chars: word.length });
+    word = '';
+    wordWidth = 0;
+  };
+  for (const ch of paragraph) {
+    if (WORD_CHAR_RE.test(ch)) {
+      word += ch;
+      wordWidth += charWidthEm(ch);
+      continue;
+    }
+    flush();
+    units.push({ width: charWidthEm(ch), chars: 1 });
+  }
+  flush();
+  return units;
+}
+
+// The number of lines the text needs in a box of widthIn inches.
+// `bold` and `charSpacing` (in points) are what the caller is about to render,
+// so the estimate has to know about them.
+function estimateTextLines(text, fontSize, widthIn, options = {}) {
   const emIn = fontSize / 72;
   const usableW = Math.max(widthIn - 0.06, 0.3);
+  const boldFactor = options.bold ? 1.05 : 1;
+  const spacingIn = (options.charSpacing || 0) / 72;
   let lines = 0;
   for (const paragraph of String(text ?? '').split('\n')) {
-    let width = 0;
-    for (const ch of paragraph) width += charWidthEm(ch) * emIn;
-    lines += Math.max(1, Math.ceil(width / usableW));
+    if (!paragraph) {
+      lines += 1;
+      continue;
+    }
+    const units = breakUnits(paragraph);
+    let used = 0;
+    let count = 1;
+    for (const unit of units) {
+      const width = unit.width * emIn * boldFactor + spacingIn * unit.chars;
+      if (used > 0 && used + width > usableW) {
+        count += 1;
+        used = width;
+      } else {
+        used += width;
+      }
+    }
+    lines += count;
   }
   return lines;
 }
 
-function estimateTextHeight(text, fontSize, widthIn, lineSpacing = 1.2) {
-  const lines = estimateTextLines(text, fontSize, widthIn);
+function estimateTextHeight(text, fontSize, widthIn, lineSpacing = 1.2, options = {}) {
+  const lines = estimateTextLines(text, fontSize, widthIn, options);
   return (lines * fontSize * LINE_FACTOR * lineSpacing) / 72;
 }
 
 // Shrink a font size until the estimated wrapped height fits the box. This
 // keeps CJK paragraphs from relying on PowerPoint's autofit alone, which WPS
 // and some previewers render differently.
-function fitFontSize(text, { width, height, fontSize, minSize = 11, lineSpacing = 1.2 }) {
+function fitFontSize(text, { width, height, fontSize, minSize = 11, lineSpacing = 1.2, bold = false, charSpacing = 0 }) {
+  const options = { bold, charSpacing };
   let current = fontSize;
-  while (current > minSize && estimateTextHeight(text, current, width, lineSpacing) > height) {
+  while (current > minSize && estimateTextHeight(text, current, width, lineSpacing, options) > height) {
     current -= 1;
   }
   return current;
@@ -210,7 +260,9 @@ function addHeader(slide, pptx, theme, { title, eyebrow, width = CONTENT_W, titl
       x: MARGIN_X + 0.28, y: 0.39, w: Math.max(width - 0.28, 1.2), h: 0.3,
       fontFace: (theme && theme.font) || FONT, fontSize: 9.5, color: theme.muted, margin: 0, charSpacing: 1.2, fit: 'shrink'
     });
-    const fitted = fitFontSize(title || '', { width, height: 0.62, fontSize: titleSize, minSize: 15, lineSpacing: 1.0 });
+    const fitted = fitFontSize(title || '', {
+      width, height: 0.62, fontSize: titleSize, minSize: 15, lineSpacing: 1.0, bold: true, charSpacing: -0.3
+    });
     slide.addText(title || '', {
       x: MARGIN_X, y: 0.7, w: width, h: 0.62,
       fontFace: (theme && theme.font) || FONT, fontSize: fitted, bold: true, charSpacing: -0.3,
@@ -228,7 +280,9 @@ function addHeader(slide, pptx, theme, { title, eyebrow, width = CONTENT_W, titl
   });
   const titleH = isCompact ? HEADER_TITLE_H_COMPACT : HEADER_TITLE_H;
   const baseSize = isCompact ? Math.min(titleSize, 20) : titleSize;
-  const fitted = fitFontSize(title || '', { width, height: titleH, fontSize: baseSize, minSize: 14, lineSpacing: 1.0 });
+  const fitted = fitFontSize(title || '', {
+    width, height: titleH, fontSize: baseSize, minSize: 14, lineSpacing: 1.0, bold: true, charSpacing: -0.3
+  });
   slide.addText(title || '', {
     x: MARGIN_X, y: HEADER_TITLE_Y, w: width, h: titleH,
     fontFace: (theme && theme.font) || FONT, fontSize: fitted, bold: true, charSpacing: -0.3,
@@ -283,6 +337,7 @@ module.exports = {
   addHeader,
   headerBottom,
   drawSummaryBox,
+  estimateTextLines,
   estimateTextHeight,
   fitFontSize,
   buildImagePlacement,

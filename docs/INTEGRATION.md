@@ -89,9 +89,9 @@ const finalBuffer = await applyMorphToPptxBuffer(rawBuffer, { enabled: morph !==
 
 ---
 
-### 2.3 接缝 ②：真实字体度量替代字符宽度估算
+### 2.3 接缝 ②：真实字体度量替代字符宽度估算 —— **已用零依赖方案解决**
 
-`src/main/slide-kit.js:110-147`：
+`src/main/slide-kit.js:110-147` 原来：
 - `charWidthEm(ch)` —— 手写字符宽度表（CJK=1.0em、大写=0.62em、空格=0.3em…）
 - `estimateTextLines()` —— `ceil(totalWidth / usableWidth)`，**不做断词**
 - `fitFontSize()` —— 靠上面的估算决定缩字
@@ -101,12 +101,23 @@ const finalBuffer = await applyMorphToPptxBuffer(rawBuffer, { enabled: morph !==
 
 而且 `src/main/slide-qa.js` 的告警是**按字符数**判的（`TITLE_LIMIT = 34`、`ITEM_LIMIT = 48`）—— 对视觉溢出是坏代理。
 
-**两条路（都零新依赖或小依赖）**
-- **A 零依赖**：应用**已有**离屏 Chromium（`src/main/visual-renderer.js`），`canvas.measureText` 可给精确宽度 → 把估算换成实测
+**两条路（都零依赖或小依赖）**
+- **A 零依赖**：应用**已有**离屏 Chromium（`visual-renderer.js`），`canvas.measureText` 可给精确宽度 → 把估算换成实测
 - **B 小依赖**：`fontkit`（见 §3.2）读系统字体 `C:\Windows\Fonts\msyh.ttc`
 
----
+**实际采用：A 的思路，但用同步算法实现**
+把"完美装填"换成**真实换行模型**：拉丁单词整词换行、CJK 字符任意断行，并计入粗体（×1.05）与字距（`charSpacing`，磅）。
+估算仍是同步的（`fitFontSize` 在 28 处同步调用点，改成异步要动整条版式链路），
+但行数与渲染结果一致 —— 实测 2.2 英寸栏宽下纯英文段落比旧算法多算 1 行（"internationalization" 这类长词不能断行）。
 
+**为什么没走 fontkit**：fontkit 精确且同步，但要 +1 MB 依赖、拉一个 `brotli` 解码器
+（正是 `officeparser` v7 爆 CVE 的那族），且字体路径是 Windows 专属。
+当前启发式在**本项目自己的字体**上误差已经很小（CJK 恰好 1.0em），
+真正的误差来源是断词规则 —— 那一条用零依赖就能修对。
+
+另加 `slide-qa.js` 的溢出审计：要点在最小字号下仍高于要点区高度（约 3.2 英寸）时提前告警。
+
+**风险**：LOW。既有导出样张逐字节未变。
 ### 2.4 接缝 ③：OOXML 后处理 → 页面切换与逐元素动画
 
 pptxgenjs **不暴露** transition / timing XML。本应用 `src/main/pptx-morph.js` 已把这套手法跑通：
@@ -456,7 +467,7 @@ RST 那部分可选 —— 简化的「论点-证据-结论」清单能拿到 80
 | **P0** | 修 `jszip` 幽灵依赖（§2.1） | 极小 | 0 | 0 | ✅ **已完成**（显式声明 + `tests/dependencies.test.js` 守护） |
 | **P1** | 放开 `@antv/infographic` 全部 ~107 个模板（§3.1） | S | 0 | 0 | ✅ **已完成**（实测可用 143 个，播报 21 个代表模板） |
 | **P2** | 内容密度旋钮 `verbosity`/`tone` + 每页字数预算（§3.6） | S | 0 | 0 | ✅ **已完成**：设置项 `contentDensity`（`concise` / `standard` / `text-heavy`），创建页下拉；提示词按档注入每页条数、每条字数与整页总字数（120 / 200 / 320 字）；质检侧同一预算（`slide-qa.js` 的 `PAGE_TEXT_LIMITS`），超预算的页被标记并进入既有修复回路 |
-| **P3** | 真实文本度量（§2.3）：先试**零依赖**的离屏 Chromium `measureText`，不够再上 `fontkit`（§3.2） | M | 0~1 MB | 0~1 MB | 中文溢出是首要投诉 |
+| **P3** | 真实文本度量（§2.3）：先试**零依赖**的离屏 Chromium `measureText`，不够再上 `fontkit`（§3.2） | M | 0~1 MB | 0~1 MB | ✅ **已完成，零依赖**：没有引 fontkit，而是把估算换成**真实换行模型** —— 拉丁单词整词换行、CJK 任意断行，并计入粗体（×1.05）与字距。旧算法"总宽度÷框宽"等于假设完美装填，英文长词不能断行时**低估**行数（2.2in 栏宽下纯英文段落少算 1 行），恰恰是最容易溢出的窄栏。另加质检溢出审计：要点在最小字号下仍超出要点区时提前告警 |
 | **P4** | Markdown 导入通路（§3.5） | S | **0** | 0 | ✅ **已完成，且未引入 markdown-it**：应用本就自研了 Markdown 大纲解析器（`outline-io.js`，明确"不引入第三方 Markdown 解析器"），本次把它扩到能读常见 Markdown deck —— YAML front matter 的 `title:`、`---` 分页、`# 标题` 作页标题、Markdown 表格（`| a | b |`）：**两列且数据为数字的表转成图表行**（`标签|数值`，标题里的"趋势/占比"会自动选折线/饼图），其余保留表头成为原生表格行。参考资料的"上传文件"也接受 `.md` / `.markdown`（按纯文本读取，无需解析） |
 | **P5** | 叙事评审回路（§3.7，只移植提示词） | M | 0 | 0 | deck 级论证质量 |
 | **P6** | 矢量插画进 PPTX（§2.2） | M | 0 | 0 | 需同步改 `SKILL.md:51` 的 JPEG 红线 |
