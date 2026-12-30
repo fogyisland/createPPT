@@ -6,7 +6,7 @@
   "scripts": {
     "start": "electron .",
     "build": "electron-builder",
-    "build:ppt": "electron-builder --win --x64",
+    "build:ppt": "node scripts/build-installer.cjs",
     "build:mac": "electron-builder --mac",
     "build:linux": "electron-builder --linux",
     "lint": "eslint .",

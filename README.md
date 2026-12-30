@@ -232,6 +232,11 @@ npm run lint && npm test
 ├── .claude/skills/
 │   ├── ppt-design/           # 运行时设计规范（单一事实来源）
 │   └── ppt-design-architect/ # 无生图视觉规划规范（四套风格 Token / 版式节奏 / 图标与素材策略）
+├── scripts/
+│   ├── build-installer.cjs   # Windows 安装包构建（输出到项目之外，自动重试并清理）
+│   ├── capture-screenshots.cjs # 生成 docs/screenshots/ 下的 README 界面截图
+│   ├── copy-to-up.py         # 质量门禁 + 重建 Up/ 部署包
+│   └── smoke/                # 4 个冒烟脚本（界面 / 编辑器 / 配图 / 导出）
 └── legacy/                    # 早期 Python 原型（已归档，不参与构建）
 ```
 
@@ -250,6 +255,10 @@ npx electron scripts/capture-screenshots.cjs  # 重新生成 docs/screenshots/ �
 ```
 
 - CI：`.github/workflows/ci.yml` 在 push / PR 时执行 `npm ci`、`npm run lint`、`npm test`。
+- 构建：`npm run build:ppt` 走 `scripts/build-installer.cjs` —— 它把 electron-builder 的输出目录放在
+  **项目之外**（系统临时目录），跑完再把产物拷回 `dist/` 并清掉临时目录。
+  原因是构建期间会有几百 MB 的中间文件落盘，机器上的文件扫描器与云盘同步客户端会立刻锁住它们，
+  导致构建以 EBUSY 失败、并在仓库里留下几百 MB 垃圾。脚本还会在锁未释放时自动重试。
 
 ## 开发与测试
 

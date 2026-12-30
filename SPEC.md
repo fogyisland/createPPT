@@ -224,8 +224,9 @@ YAML front matter（其中的 `title:` 作为演示标题）、`---` 分页、`#
 新增第三方依赖前先读 `docs/INTEGRATION.md` 的「Node 22 裁决表」与「硬约束」两节。
 
 已发布公告的传递依赖用 `package.json` 的 `overrides` 钉到修复版本（`js-yaml` / `source-map-js` / `semver` /
-`image-size` / `nanoid`），生产依赖树的 `npm audit` 结果为 0 条。
+`image-size` / `nanoid` / `domutils`），生产依赖树的 `npm audit` 结果为 **0 条**。
 全局 `nanoid` 覆盖会把 ESM-only 版本塞给 postcss，因此只对 `@excalidraw/mermaid-to-excalidraw` 生效。
+跨主版本的 `domutils` 覆盖需要先清掉锁文件里的旧嵌套条目才会生效，见 `docs/INTEGRATION.md` §3.10。
 
 ## 15. 测试与质量门禁
 
@@ -233,6 +234,10 @@ YAML front matter（其中的 `title:` 作为演示标题）、`---` 分页、`#
 - 冒烟脚本：`scripts/smoke/ui-smoke.cjs`、`editor-smoke.cjs`、`visual-smoke.cjs`、`export-smoke.cjs`
 - 部署包同步：`scripts/copy-to-up.py` 先跑 `npm run lint` + `npm test` 质量门禁，再清空重建 `Up/`（运行时文件 + `dist/` 安装包 + `run.cmd` / `run.sh`）；安装包比源码旧时打印 `[warn]`，`--build` 参数可先执行 `npm run build:ppt` 重建安装包再同步
 - 部署同步：`python scripts/copy-to-up.py` 先跑 `npm run lint` + `npm test`，通过后才重建 `Up/`；同时生成 `Up/run.cmd` / `Up/run.sh` 绿色启动入口（引用 Up、上级项目或全局 Electron，无需在 Up 内安装依赖）
+- 安装包构建：`npm run build:ppt` → `scripts/build-installer.cjs`。构建输出目录放在**项目之外**（系统临时目录），
+  产物拷回 `dist/` 后清掉临时目录。原因是构建期间落盘的几百 MB 中间文件会被本机的文件扫描器
+  与云盘同步客户端立刻锁住，导致 EBUSY 失败并在仓库里留下垃圾；脚本对锁冲突自动重试。
+  因此 `dist/` 是唯一允许留在仓库里的构建输出，`dist-*` 一律不入库。
 
 ## 16. 验收标准
 

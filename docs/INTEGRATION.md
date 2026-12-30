@@ -519,16 +519,36 @@ Node 18 不支持 `require(esm)`，而 `@antv/infographic` 内部是 CommonJS �
 | `semver` | 7.7.4 | ^7.8.6 | range 解析的 ReDoS |
 | `image-size` | 1.2.1 | ^2.4.0 | JXL / HEIF / ICNS 解析器死循环 |
 | `nanoid` | 4.0.2 | ^5.1.16 | **只对 `@excalidraw/mermaid-to-excalidraw` 生效** |
+| `domutils` | 3.2.2 | ^4.1.2 | 深层嵌套文档的 DoS（`removeSubsets` / `find` / `getText` 等） |
 
 **为什么 `nanoid` 不做全局覆盖**：全局覆盖会把 ESM-only 的 5.x 塞给 postcss（它要的是 CJS 的 3.x），
 CommonJS 的 `require()` 直接炸，AntV 信息图那条刚修好的路径会再坏一次。
 所以只对 mermaid 一家生效 —— 它本来就是 ESM。
 
-**`domutils` 为什么没修掉**：`linkedom@0.18.15`（最新版）依赖 `htmlparser2@^10.1.0`，
-后者依赖 `domutils@^3.2.2`，而 domutils 的修复版在 4.x —— 主版本不兼容。
-npm 自己的"修复方案"是装 `linkedom@0.0.2`（远古版本，接口完全不同）。
-硬推 4.x 有实测风险：`htmlparser2@10` 与 `domutils@4` 的 API 并不完全对齐，
-而 linkedom 的解析器正建立在 htmlparser2 之上。**留着 4 条 domutils 公告，比赌坏信息图划算。**
+**`domutils` 跨主版本覆盖的坑**：`linkedom@0.18.15`（最新版）依赖 `htmlparser2@^10.1.0`，
+后者声明 `domutils@^3.2.2`，而修复版在 4.x。写成
+
+```json
+"overrides": { "linkedom": { "htmlparser2": { "domutils": "^4.1.2" } } }
+```
+
+之后，`npm install` **不会**重新解析那个嵌套依赖 —— 锁文件里旧的那份还在原地，
+npm 把它标成 `invalid`，审计结果一条没少。**必须先把锁文件里的旧条目删掉再装**：
+
+```bash
+# 删掉 node_modules 与锁文件里的嵌套旧版本，然后重装
+rm -rf node_modules/htmlparser2/node_modules/domutils
+# 并从 package-lock.json 里移除 node_modules/htmlparser2/node_modules/domutils 这一项
+npm install
+```
+
+装完 `npm ls domutils` 会显示 `domutils@4.1.2 deduped`，**没有 invalid 标记**，
+`npm audit --omit=dev` 归零。
+
+**风险已实测**：`htmlparser2@10` 跑在 `domutils@4` 上，本项目用到的
+`DOMParser`（Mermaid 的 SVG 解析）与 `@antv/infographic` 的 HTML 模板解析都正常 ——
+信息图仍渲染出 1267 字符的 SVG，Mermaid 全部语法用例通过，
+`npm ci` 从零重装后依赖树与审计结果一致。
 
 ---
 
@@ -606,8 +626,8 @@ npm 自己的"修复方案"是装 `linkedom@0.0.2`（远古版本，接口完全
 7. ~~**内容密度旋钮的落点**~~ → **已完成**（§3.6）：`contentDensity` 三档，提示词与质检共用同一预算
 8. **`pptx-automizer` 的母版发现能力**（§3.8）：需要 Electron 32+ 与 Node 20 才能装 0.9.x，
    且 0.8.x 的 API 无公开文档，无法验证它能否发现 pptxgenjs 生成的母版 —— 等 Electron 再升一档后重新评估
-9. **`domutils` 4.x 的兼容性**（§3.10）：4 条 domutils 公告留着未修，
-   若要修得先验证 `htmlparser2@10` + `domutils@4` 下 linkedom 的解析是否仍正确
+9. ~~**`domutils` 4.x 的兼容性**~~ → **已验证**（§3.10）：覆盖生效后信息图仍渲染出 1267 字符的 SVG，
+   Mermaid 全部语法用例通过，`npm ci` 从零重装后依赖树与审计结果一致
 
 ---
 
