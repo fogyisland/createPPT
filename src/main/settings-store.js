@@ -16,9 +16,11 @@ const defaultSettings = {
   imageModel: '',
   imageConfigMode: 'shared',
   imageProvider: 'local',
+  aiDynamicSvg: false,
   localVisualStyle: 'auto',
   customThemePrimary: '',
   customThemePalette: {},
+  themeMode: 'light',
   contentDirection: 'auto',
   outputLanguage: 'auto',
   templateId: ''

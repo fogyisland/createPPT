@@ -159,8 +159,7 @@ function normalizeOutlinePlan(raw, { pages, topic } = {}) {
     list = list.slice(0, MAX_PAGES);
   }
   const outline = list.map((page, index) => normalizePage(page, index, repairs));
-  if (outline[0] && !outline[0].title) outline[0].title = '封面';
-  if (outline[1] && !outline[1].title) outline[1].title = '目录';
+  if (outline[0] && !outline[0].title) outline[0].title = sanitizeText(topic, 80) || '封面';
   const sourceTitle = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw.title : '';
   const title = sanitizeText(sourceTitle, 80) || sanitizeText(topic, 80) || '未命名演示';
   if (Number.isFinite(pages) && pages > 0 && outline.length !== pages) {

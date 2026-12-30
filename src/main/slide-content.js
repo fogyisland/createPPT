@@ -255,6 +255,12 @@ function isClosingTitle(title) {
   return /^(?:thanks|thank\s+you|致谢|结束页|感谢聆听)[!！。.\s]*$/i.test(text);
 }
 
+function isTocPage(page) {
+  if (!page || typeof page !== 'object') return false;
+  const text = String(page.title || '').trim();
+  return /^(?:目录|议程|contents|agenda|table\s+of\s+contents)$/i.test(text);
+}
+
 function buildFallbackNotes(page, kind, labels = null) {
   const title = String((page && page.title) || '').trim();
   const items = normalizeItems(page && page.content);
@@ -272,6 +278,7 @@ module.exports = {
   sectionNumberFromTitle,
   isSectionTitle,
   isClosingTitle,
+  isTocPage,
   stripSectionPrefix,
   stripListPrefix,
   normalizeItems,

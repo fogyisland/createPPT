@@ -156,4 +156,17 @@ describe('outline QA audit', () => {
       { title: '第二部分 技术架构', summary: '本章说明从数据到决策的完整链路', content: ['从数据到决策的完整链路'] }
     ])).toEqual([]);
   });
+
+  it('audits page 2 when it is a content slide and flags duplicate titles or repeated visuals', () => {
+    const warnings = auditOutline([
+      { title: '封面', content: ['副标题'] },
+      { title: '执行摘要', summary: '', content: ['要点一说明', '要点二说明'], visual: 'growth' },
+      { title: '执行摘要', summary: '核心判断说明', content: ['85%|效率提升', '20%|成本下降'], visual: 'growth' },
+      { title: '数据明细', summary: '表格列数超限检查', content: ['A|B|C|D|E|F', '1|2|3|4|5|6'] }
+    ]);
+    expect(warnings.some((w) => w.includes('第 2 页缺少内容主旨'))).toBe(true);
+    expect(warnings.some((w) => w.includes('第 3 页标题与前面页面重复'))).toBe(true);
+    expect(warnings.some((w) => w.includes('第 3 页与上一页视觉母题相同'))).toBe(true);
+    expect(warnings.some((w) => w.includes('第 4 页表格列数过多'))).toBe(true);
+  });
 });

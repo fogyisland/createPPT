@@ -403,7 +403,10 @@ describe('ppt-builder buildPPT', () => {
     expect(closingXml).toContain('Thank you for listening');
     const tocXml = readZipEntry(raw, 'ppt/slides/slide2.xml');
     expect(tocXml).toContain('Contents');
+    expect(tocXml).toContain('<p159:morph option="byObject"/>');
+    expect(readZipEntry(raw, 'ppt/slides/slide1.xml')).toContain('!!header-accent');
     expect(readZipEntry(raw, 'ppt/slides/slide3.xml')).toContain('Key message');
+    expect(closingXml).toContain('!!bg-orb-1');
   });
 
   it('adds outline QA warnings to the build result without blocking output', async () => {

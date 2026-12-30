@@ -54,6 +54,21 @@ describe('buildPreviewModel', () => {
     expect(model.slides[0].meta).toBe(year);
   });
 
+  it('renders page 2 as content instead of forcing a TOC when page 2 is not a directory', () => {
+    const content = deck([
+      COVER,
+      { title: '执行摘要：Q3 营收同比增长 35%', summary: '核心结论先行', content: ['35%|营收增长', '12%|成本下降'] },
+      { title: '下阶段聚焦高毛利产品线', content: ['要点一', '要点二'] }
+    ]);
+    const model = buildPreviewModel({ content, themeId: 'corporate', topic: '经营汇报' });
+    expect(model.slides.map((slide) => slide.kind)).toEqual(['cover', 'content', 'content', 'closing']);
+    expect(model.slides[1]).toMatchObject({
+      outlineIndex: 1,
+      pageNum: 2,
+      layout: 'stats'
+    });
+  });
+
   it('returns an empty model when the outline is missing', () => {
     const model = buildPreviewModel({ content: null, themeId: 'not-a-theme' });
     expect(model).toMatchObject({ total: 0, slides: [], deckTitle: '' });

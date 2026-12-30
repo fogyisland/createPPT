@@ -4,9 +4,10 @@ const PptxGenJS = require('pptxgenjs');
 const { resolveTheme } = require('./themes');
 const { renderCover, renderToc, renderContentSlide, renderClosing } = require('./slide-layouts');
 const { getImageDimensions, getDataUriDimensions } = require('./image-meta');
-const { buildTocEntries, buildFallbackNotes, isClosingTitle } = require('./slide-content');
+const { buildTocEntries, buildFallbackNotes, isClosingTitle, isTocPage } = require('./slide-content');
 const { getDeckLabels } = require('./deck-labels');
 const { auditOutline } = require('./slide-qa');
+const { applyMorphToPptxBuffer } = require('./pptx-morph');
 
 const IMAGE_TIMEOUT_MS = 15000;
 const MIME_BY_EXT = {
@@ -108,7 +109,7 @@ async function loadImagesByPage(outline, images, startIndex, warnings) {
 }
 
 async function buildPPT({
-  content, themeId, customPrimary, customTheme, images, topic, language, saveDialog, sendProgress
+  content, themeId, customPrimary, customTheme, themeMode = 'light', images, topic, language, morph = true, saveDialog, sendProgress
 }) {
   const warnings = [];
   const outline = Array.isArray(content && content.outline) ? content.outline : [];
@@ -119,7 +120,7 @@ async function buildPPT({
   const firstTitle = total > 0 && outline[0] ? String(outline[0].title || '') : '';
   const labels = getDeckLabels(language, [topic, content && content.title, firstTitle].filter(Boolean).join(' '));
   const theme = {
-    ...resolveTheme(themeId, customPrimary || (customTheme && customTheme.primary), customTheme),
+    ...resolveTheme(themeId, customPrimary || (customTheme && customTheme.primary), customTheme, themeMode),
     labels
   };
   warnings.push(...auditOutline(outline));
@@ -150,7 +151,7 @@ async function buildPPT({
     ...outline[0], title: deckTitle, content: coverSubtitle ? [coverSubtitle] : []
   }, 'cover', labels);
 
-  const hasToc = total > 1;
+  const hasToc = total > 1 && isTocPage(outline[1]);
   if (hasToc) {
     const tocItems = buildTocEntries(outline);
     const tocSlide = renderToc(pptx, theme, { items: tocItems, pageNum: 2, total: slideTotal });
@@ -197,7 +198,9 @@ async function buildPPT({
   if (!filePath) {
     return { success: false, canceled: true, error: '用户取消保存' };
   }
-  await pptx.writeFile({ fileName: filePath });
+  const rawBuffer = await pptx.write({ outputType: 'nodebuffer' });
+  const finalBuffer = await applyMorphToPptxBuffer(rawBuffer, { enabled: morph !== false });
+  await fs.promises.writeFile(filePath, finalBuffer);
   sendProgress(100, 'PPT 生成完成');
   return { success: true, output: filePath, warnings };
 }

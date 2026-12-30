@@ -318,12 +318,43 @@ function summarizeTheme(theme) {
   };
 }
 
-function resolveTheme(themeId, customPrimary, customOptions) {
+function applyThemeMode(theme, mode = 'light') {
+  if (!theme || mode !== 'dark') return theme;
+  const bg = mixColors('0F1117', theme.secondary || theme.primary, 0.92);
+  const surface = mixColors('161B26', theme.secondary || theme.primary, 0.9);
+  const surfaceAlt = mixColors('1E2434', theme.primary, 0.88);
+  const line = mixColors(surfaceAlt, LIGHT_ON, 0.84);
+  const ink = 'F8FAFC';
+  const muted = ensureContrast('94A3B8', bg, 4.5, LIGHT_ON);
+  const primaryText = ensureContrast(theme.accent || theme.primary, bg, 3.2, LIGHT_ON);
+  const secondaryText = ensureContrast(theme.primary, bg, 3.2, LIGHT_ON);
+  const accentOnLight = ensureContrast(theme.accent || theme.primary, surface, 2.5, LIGHT_ON);
+  return {
+    ...theme,
+    bg,
+    surface,
+    surfaceAlt,
+    line,
+    ink,
+    muted,
+    primaryText,
+    secondaryText,
+    accentOnLight,
+    text: ink,
+    subtext: muted,
+    isDark: true
+  };
+}
+
+function resolveTheme(themeId, customPrimary, customOptions, mode = 'light') {
+  let base;
   if (themeId === 'custom') {
     const primary = customPrimary || (customOptions && customOptions.primary);
-    return isValidHexColor(primary) ? createCustomTheme(primary, '品牌定制', customOptions) : THEMES.corporate;
+    base = isValidHexColor(primary) ? createCustomTheme(primary, '品牌定制', customOptions) : THEMES.corporate;
+  } else {
+    base = THEMES[themeId] || THEMES.corporate;
   }
-  return THEMES[themeId] || THEMES.corporate;
+  return applyThemeMode(base, mode);
 }
 
 module.exports = {
@@ -334,6 +365,7 @@ module.exports = {
   createCustomTheme,
   sanitizePaletteOptions,
   summarizeTheme,
+  applyThemeMode,
   resolveTheme,
   colorUtils: { parseHex, mixColors, luminance, contrastRatio, pickOnColor, ensureContrast }
 };

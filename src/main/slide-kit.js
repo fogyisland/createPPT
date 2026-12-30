@@ -49,21 +49,24 @@ function pad2(value) {
   return String(value).padStart(2, '0');
 }
 
-function addRect(slide, pptx, { x, y, w, h, color, transparency = 0, radius = 0, line = null, shadow = null }) {
+function addRect(slide, pptx, { x, y, w, h, color, transparency = 0, radius = 0, line = null, shadow = null, objectName = '' }) {
   const fill = transparency > 0 ? { color, transparency } : { color };
   const shape = radius > 0 ? pptx.ShapeType.roundRect : pptx.ShapeType.rect;
   const props = { x, y, w, h, fill };
   if (radius > 0) props.rectRadius = radius;
   if (line) props.line = line;
+  if (objectName) props.objectName = objectName;
   // PptxGenJS mutates shadow values in place while serialising, so every shape
   // must get its own copy (otherwise shared presets explode across slides).
   if (shadow) props.shadow = { ...shadow };
   slide.addShape(shape, props);
 }
 
-function addEllipse(slide, pptx, { x, y, w, h, color, transparency = 0 }) {
+function addEllipse(slide, pptx, { x, y, w, h, color, transparency = 0, objectName = '' }) {
   const fill = transparency > 0 ? { color, transparency } : { color };
-  slide.addShape(pptx.ShapeType.ellipse, { x, y, w, h, fill });
+  const props = { x, y, w, h, fill };
+  if (objectName) props.objectName = objectName;
+  slide.addShape(pptx.ShapeType.ellipse, props);
 }
 
 function addBadge(slide, pptx, theme, { x, y, size, text, fill, color, fontSize }) {
@@ -92,7 +95,7 @@ function addFooter(slide, pptx, theme, { pageNum, total, footerText, onColor = f
   const numW = 1.0;
   addRect(slide, pptx, {
     x, y: FOOTER_Y, w: width, h: 0.008,
-    color: lineColor, transparency: onColor ? 72 : 0
+    color: lineColor, transparency: onColor ? 72 : 0, objectName: '!!footer-rule'
   });
   slide.addText(footerText || '', {
     x, y: FOOTER_Y + 0.09, w: Math.max(width - numW - 0.2, 0.8), h: 0.26,
@@ -180,7 +183,7 @@ function drawSummaryBox(slide, pptx, theme, { x, y, width, summary, height = 0.6
 function addHeader(slide, pptx, theme, { title, eyebrow, width = CONTENT_W, titleSize = 25, summary = '' }) {
   const keyMessage = String(summary || '').trim();
   if (!keyMessage) {
-    addRect(slide, pptx, { x: MARGIN_X, y: 0.46, w: 0.15, h: 0.15, color: theme.accentOnLight });
+    addRect(slide, pptx, { x: MARGIN_X, y: 0.46, w: 0.15, h: 0.15, color: theme.accentOnLight, objectName: '!!header-accent' });
     slide.addText(eyebrow || '', {
       x: MARGIN_X + 0.28, y: 0.39, w: Math.max(width - 0.28, 1.2), h: 0.3,
       fontFace: (theme && theme.font) || FONT, fontSize: 9.5, color: theme.muted, margin: 0, charSpacing: 1.2, fit: 'shrink'
@@ -188,15 +191,15 @@ function addHeader(slide, pptx, theme, { title, eyebrow, width = CONTENT_W, titl
     const fitted = fitFontSize(title || '', { width, height: 0.62, fontSize: titleSize, minSize: 15, lineSpacing: 1.0 });
     slide.addText(title || '', {
       x: MARGIN_X, y: 0.7, w: width, h: 0.62,
-      fontFace: (theme && theme.font) || FONT, fontSize: fitted, bold: true, color: theme.ink,
-      margin: 0, valign: 'middle', fit: 'shrink'
+      fontFace: (theme && theme.font) || FONT, fontSize: fitted, bold: true, charSpacing: -0.3,
+      color: theme.ink, margin: 0, valign: 'middle', fit: 'shrink', lineSpacingMultiple: 1.12
     });
-    addRect(slide, pptx, { x: MARGIN_X, y: 1.42, w: width, h: 0.008, color: theme.line });
-    addRect(slide, pptx, { x: MARGIN_X, y: 1.4, w: 0.62, h: 0.05, color: theme.primary });
+    addRect(slide, pptx, { x: MARGIN_X, y: 1.42, w: width, h: 0.008, color: theme.line, objectName: '!!header-rule' });
+    addRect(slide, pptx, { x: MARGIN_X, y: 1.4, w: 0.62, h: 0.05, color: theme.primary, objectName: '!!header-bar' });
     return 1.72;
   }
   const isCompact = width < 5;
-  addRect(slide, pptx, { x: MARGIN_X, y: 0.31, w: 0.15, h: 0.15, color: theme.accentOnLight });
+  addRect(slide, pptx, { x: MARGIN_X, y: 0.31, w: 0.15, h: 0.15, color: theme.accentOnLight, objectName: '!!header-accent' });
   slide.addText(eyebrow || '', {
     x: MARGIN_X + 0.28, y: 0.24, w: Math.max(width - 0.28, 1.2), h: 0.28,
     fontFace: (theme && theme.font) || FONT, fontSize: 9.5, color: theme.muted, margin: 0, charSpacing: 1.2, fit: 'shrink'
@@ -206,8 +209,8 @@ function addHeader(slide, pptx, theme, { title, eyebrow, width = CONTENT_W, titl
   const fitted = fitFontSize(title || '', { width, height: titleH, fontSize: baseSize, minSize: 14, lineSpacing: 1.0 });
   slide.addText(title || '', {
     x: MARGIN_X, y: 0.52, w: width, h: titleH,
-    fontFace: (theme && theme.font) || FONT, fontSize: fitted, bold: true, color: theme.ink,
-    margin: 0, valign: 'middle', fit: 'shrink'
+    fontFace: (theme && theme.font) || FONT, fontSize: fitted, bold: true, charSpacing: -0.3,
+    color: theme.ink, margin: 0, valign: 'middle', fit: 'shrink', lineSpacingMultiple: 1.12
   });
   const boxY = 0.52 + titleH + 0.1;
   drawSummaryBox(slide, pptx, theme, { x: MARGIN_X, y: boxY, width, summary: keyMessage });
@@ -231,9 +234,11 @@ function buildImagePlacement({ x, y, w, h, imageWidth, imageHeight }) {
   };
 }
 
-function addCoverImage(slide, pptx, { data, x, y, w, h, width, height, altText }) {
+function addCoverImage(slide, pptx, { data, x, y, w, h, width, height, altText, objectName = '' }) {
   const placement = buildImagePlacement({ x, y, w, h, imageWidth: width, imageHeight: height });
-  slide.addImage({ data, ...placement, altText });
+  const props = { data, ...placement, altText };
+  if (objectName) props.objectName = objectName;
+  slide.addImage(props);
 }
 
 module.exports = {

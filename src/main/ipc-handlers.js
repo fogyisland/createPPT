@@ -8,10 +8,10 @@ const {
 const { listTemplates, extractThemeFromPptx } = require('./templates');
 const { settings } = require('./settings-store');
 const {
-  generateContent, recommendTheme, repairContent, revisePage, generateImage, listModels, resolveImageConfig
+  generateContent, recommendTheme, repairContent, revisePage, generateImage, generateDynamicSvg, listModels, resolveImageConfig
 } = require('./ai-service');
 const { buildPPT } = require('./ppt-builder');
-const { renderVisual } = require('./visual-renderer');
+const { renderVisual, renderCustomSvg } = require('./visual-renderer');
 const { localizeImage } = require('./image-localizer');
 const { buildPreviewModel } = require('./slide-preview');
 const { extractDocumentText } = require('./document-text');
@@ -205,6 +205,7 @@ function register(getMainWindow) {
         themeId: params.themeId,
         customPrimary: params.customPrimary || settings.get('customThemePrimary'),
         customTheme: customThemeOptions(params.customTheme),
+        themeMode: params.themeMode || settings.get('themeMode') || 'light',
         topic: params.topic,
         imageIndexes: params.imageIndexes,
         language: params.language || settings.get('outputLanguage')
@@ -220,8 +221,33 @@ function register(getMainWindow) {
       const theme = resolveTheme(
         params.themeId || 'corporate',
         params.customPrimary || settings.get('customThemePrimary'),
-        customThemeOptions(params.customTheme)
+        customThemeOptions(params.customTheme),
+        params.themeMode || settings.get('themeMode') || 'light'
       );
+      const useAiSvg = Boolean(params.aiDynamicSvg ?? settings.get('aiDynamicSvg'));
+      const apiKey = settings.get('apiKey');
+      const apiEndpoint = settings.get('apiEndpoint');
+      const modelName = settings.get('modelName');
+      if (useAiSvg && apiKey && apiEndpoint && modelName) {
+        try {
+          const svg = await generateDynamicSvg({
+            apiEndpoint,
+            apiKey,
+            modelName,
+            topic: params.topic || '',
+            page: params.page,
+            theme,
+            style: params.style || settings.get('localVisualStyle'),
+            reasoningEffort: settings.get('reasoningEffort')
+          });
+          if (svg) {
+            const customVisual = await renderCustomSvg({ svg, backgroundColor: theme.bg || '#0B1220' });
+            return { success: true, ...customVisual };
+          }
+        } catch (svgErr) {
+          console.warn(`AI 动态 SVG 生成失败，已自动回退本地 3D 引擎: ${svgErr.message || svgErr}`);
+        }
+      }
       const visual = await renderVisual({
         theme,
         page: params.page,
@@ -230,7 +256,8 @@ function register(getMainWindow) {
         previousMotif: params.previousMotif,
         style: params.style || settings.get('localVisualStyle'),
         topic: params.topic || '',
-        direction: params.direction || settings.get('contentDirection')
+        direction: params.direction || settings.get('contentDirection'),
+        variant: Number(params.variant) || 0
       });
       return { success: true, ...visual };
     } catch (err) {
@@ -427,6 +454,7 @@ function register(getMainWindow) {
         themeId: params.themeId,
         customPrimary: params.customPrimary || settings.get('customThemePrimary'),
         customTheme: customThemeOptions(params.customTheme),
+        themeMode: params.themeMode || settings.get('themeMode') || 'light',
         topic: params.topic,
         images: params.images,
         language: params.language || settings.get('outputLanguage')
@@ -459,6 +487,7 @@ function register(getMainWindow) {
         ...params,
         customPrimary: params.customPrimary || settings.get('customThemePrimary'),
         customTheme: customThemeOptions(params.customTheme),
+        themeMode: params.themeMode || settings.get('themeMode') || 'light',
         language: params.language || settings.get('outputLanguage'),
         sendProgress: (percent, text) => event.sender.send('ppt-progress', { percent, text }),
         saveDialog: async (defaultName) => {

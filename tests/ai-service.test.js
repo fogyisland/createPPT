@@ -122,9 +122,13 @@ describe('outline prompt and generation', () => {
     expect(prompt).toContain('漏斗/金字塔页');
     expect(prompt).toContain('相邻页面的形态必须错开');
     const compact = buildOutlinePrompt('城市更新', 5);
-    expect(compact).toContain('正文 1 页');
-    expect(compact).toContain('正文至少包含 1 个章节页');
+    expect(compact).toContain('正文约 1 页');
+    expect(compact).toContain('约 1 个章节页');
     expect(compact).toContain('5 页示例');
+    expect(compact).toContain('Skill 结构编排判定');
+    expect(compact).toContain('优先按用户要求编排');
+    const pitchPrompt = buildOutlinePrompt('AI 产品路演', 8, 'pitch');
+    expect(pitchPrompt).toContain('禁止放传统目录页');
     const tiny = buildOutlinePrompt('城市更新', 3);
     expect(tiny).toContain('不强制单独章节页');
   });
@@ -829,5 +833,24 @@ describe('reasoning effort control', () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(JSON.parse(fetchMock.mock.calls[0][1].body).max_tokens).toBe(1000000);
     expect(JSON.parse(fetchMock.mock.calls[1][1].body).max_tokens).toBe(1000000);
+  });
+
+  it('builds dynamic SVG prompts and sanitizes unsafe SVG output', async () => {
+    const { buildDynamicSvgPrompt, extractSafeSvg } = await import('../src/main/ai-service.js');
+    const prompt = buildDynamicSvgPrompt({
+      topic: 'AI 算力平台',
+      page: { title: '异构算力调度架构', summary: '统一调度 GPU 与 NPU 资源', content: ['弹性扩缩容', '低延迟通信'] },
+      theme: { primary: '1E3A8A', secondary: '0F172A', accent: '38BDF8', bg: '0B1220' }
+    });
+    expect(prompt).toContain('异构算力调度架构');
+    expect(prompt).toContain('viewBox="0 0 1000 1200"');
+
+    const dirty = '```xml\n<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"><script>evil()</script><rect width="100" height="100" fill="#1E3A8A"/><foreignObject>bad</foreignObject></svg>\n```';
+    const clean = extractSafeSvg(dirty);
+    expect(clean).toContain('<svg');
+    expect(clean).toContain('viewBox="0 0 1000 1200"');
+    expect(clean).not.toContain('<script');
+    expect(clean).not.toContain('onload=');
+    expect(clean).not.toContain('foreignObject');
   });
 });

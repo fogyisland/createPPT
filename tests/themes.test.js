@@ -110,4 +110,17 @@ describe('resolveTheme and summarizeTheme', () => {
     expect(summary).toMatchObject({ id: 'custom', primary: '123456', font: 'Arial', isCustom: true });
     expect(summarizeTheme(THEMES.ocean)).toMatchObject({ id: 'ocean', font: '', isCustom: false });
   });
+
+  it('derives a contrast-safe dark mode theme when mode is dark and keeps light mode default', () => {
+    const light = resolveTheme('corporate');
+    expect(light.isDark).toBeUndefined();
+    expect(light.bg).toBe('FFFFFF');
+
+    const dark = resolveTheme('corporate', '', null, 'dark');
+    expect(dark.isDark).toBe(true);
+    expect(colorUtils.luminance(dark.bg)).toBeLessThan(0.05);
+    expect(dark.ink).toBe('F8FAFC');
+    expect(colorUtils.contrastRatio(dark.muted, dark.bg)).toBeGreaterThanOrEqual(4.5);
+    expect(colorUtils.contrastRatio(dark.primaryText, dark.bg)).toBeGreaterThanOrEqual(3.2);
+  });
 });

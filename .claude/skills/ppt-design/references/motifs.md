@@ -23,20 +23,20 @@
 
 1. `normalizeMotif(page.visual || page.motif)` 合法则直接使用（大小写不敏感）。
 2. 否则按关键词在 `page.title + content` 中计分（子串出现次数）；最高分若有多个同分，取目录顺序靠前者；若最高分母题等于 `previousMotif`，改选下一个有分的不同母题。
-3. 全部无命中时用 `hashString(title + '#' + index)` 确定性选一个，若与 `previousMotif` 相同则顺延一个。
+3. 全部无命中时用 `hashString(pageFingerprint(page) + '#' + index)` 确定性选一个，若与 `previousMotif` 相同则顺延一个；`pageFingerprint` = `标题#内容主旨#要点`，因此不同文案的页面不会落到同一张插画。
 4. `renderer.js` 在 `generateAllImages` 中逐页生成并传递 `previousMotif`，保证相邻页不出现同一母题。
 
 ## 画面生成（`visual-art.js`）
 
 - 画布固定 `1000 × 1200`（5:6 竖版），`preserveAspectRatio="xMidYMid slice"`，主体集中在画面中部 `y≈300–1000`。
 - **统一 5:6 画幅**：封面右栏、图文分栏（`split`）、破框满出血（`bleed`）与预览图窗全部使用 `imageFrameWidth()` 推导的同一比例（PPTX 4.6875 × 5.625 in，预览宽 46.875%），`cover` 裁切因此不再切掉画面；云端成图按 `image-localizer.cropRectToAspect` 居中裁到 5:6，提示词同时要求「主体完全居中 + 上下各 18% 安全区」。
-- 种子：`seededRandom(seed)`，`seed = title|index|motif`（或调用方传入的 seed）；`hashString` 为 FNV-1a，随机数生成器为 `Math.imul` 混合。同一页同一主题**逐像素确定**，不同页有细微布局变化。
+- 种子：`seededRandom(seed)`，`seed = topic|pageFingerprint|index|motif|v{variant}`（或调用方传入的 seed）；`pageFingerprint` 含标题 + 内容主旨 + 全部要点，**改稿后必然换图**；`variant` 为重绘变体号（批量生成每轮 +1，单页「重绘配图」沿用并 +1，切换主题时沿用原变体以保持构图只换配色）；`hashString` 为 FNV-1a，随机数生成器为 `Math.imul` 混合。同页同文案同变体**逐像素确定**，文案或变体变化则构图明显不同。
 - 调色板 `buildPalette(theme)`：
   - `deepA = mix(secondary, #070B14, 0.6)`、`deepB = mix(primary, #070B14, 0.8)`、`deepC = mix(accent, #070B14, 0.72)` 组成背景渐变；
   - `glow = accent`（光晕）、`soft = mix(accent, #FFFFFF, 0.35)`（次级元素）、`hot = ensureContrast(accent, deepB, 4.2, onPrimary)`（高亮元素）。
 - 公共层：`svgDefs`（`bg` 线性渐变、`halo` 径向光晕、`main` / `bar` 主体渐变、`fade` 底部压暗、`grid` 56px 网格纹理、`blur` 高斯模糊滤镜）→ `backgroundLayer` → 各母题 `draw*` → `frameLayer`（圆角细框 + 左上三圆点）→ `accentDots`（5 个随机小点）。
 - 画面中**不出现任何文字、字母、数字、Logo**；`aria-label` 仅为母题中文名。
-- `buildVisualHtml({theme, page, index, motif, seed})` 返回 `{ motif, html }`，`html` 为自包含文档（内联 `<style>`，无脚本、无外链、无字体请求），可被 CSP（`style-src 'unsafe-inline'; img-src data:`）放行。
+- `buildVisualHtml({theme, page, index, motif, seed, style, topic, direction, variant})` 返回 `{ motif, style, html }`，`html` 为自包含文档（内联 `<style>`，无脚本、无外链、无字体请求），可被 CSP（`style-src 'unsafe-inline'; img-src data:`）放行。
 
 ## 截图服务（`visual-renderer.js`）
 

@@ -2,7 +2,7 @@
 // These complement the designer's visual pass: they catch copy problems that
 // no layout can repair (placeholder text, overlong titles, missing key message,
 // truncated bullets, hollow pages with nothing but a title).
-const { normalizeItems, isSectionTitle, isClosingTitle } = require('./slide-content');
+const { normalizeItems, isSectionTitle, isClosingTitle, isTocPage } = require('./slide-content');
 const { selectContentLayout } = require('./slide-layouts');
 
 const PLACEHOLDER_RE = /(TODO|TBD|lorem ipsum|待补充|待完善|此处填写|请输入|示例文本|xxx)/i;
@@ -48,15 +48,21 @@ function auditBody(index, title, items, warnings) {
   }
 }
 
-function auditPage(page, index, warnings) {
+function auditPage(page, index, warnings, isContentPage = false) {
   const label = `第 ${index + 1} 页`;
   const title = String((page && page.title) || '').trim();
   const items = normalizeItems(page && page.content);
-  if (index >= 2) {
+  if (isContentPage) {
     if (!title) warnings.push(`${label}缺少标题`);
     if (title.length > TITLE_LIMIT) warnings.push(`${label}标题过长（${title.length} 字），建议精简到 ${TITLE_LIMIT} 字以内`);
     auditSummary(page, index, title, warnings);
     auditBody(index, title, items, warnings);
+    if (items.length >= 2 && items.every((row) => row.includes('|') || row.includes('｜'))) {
+      const cols = items[0].split(/[|｜]/).length;
+      if (cols > 5 && items.every((row) => row.split(/[|｜]/).length === cols)) {
+        warnings.push(`${label}表格列数过多（${cols} 列），建议控制在 5 列以内以免文字挤占`);
+      }
+    }
   }
   if (PLACEHOLDER_RE.test(title)) warnings.push(`${label}标题包含占位文本，请替换为正式内容`);
   items.forEach((item, itemIndex) => {
@@ -83,6 +89,8 @@ function auditOutline(outline) {
   if (!Array.isArray(outline) || outline.length === 0) return ['大纲内容为空，无法生成 PPT'];
   const warnings = [];
   let previousLayout = '';
+  let previousVisual = '';
+  const seenTitles = new Set();
   outline.forEach((page, index) => {
     if (!page || typeof page !== 'object') {
       warnings.push(`第 ${index + 1} 页数据格式异常`);
@@ -91,8 +99,21 @@ function auditOutline(outline) {
     if (index === outline.length - 1 && outline.length > 1 && isClosingTitle(page.title)) {
       return;
     }
-    auditPage(page, index, warnings);
-    if (index >= 2) previousLayout = auditRhythm(page, index, previousLayout, warnings);
+    const isContentPage = index >= 2 || (index === 1 && !isTocPage(page));
+    auditPage(page, index, warnings, isContentPage);
+    if (isContentPage) {
+      const titleKey = String(page.title || '').trim().toLowerCase();
+      if (titleKey && seenTitles.has(titleKey)) {
+        warnings.push(`第 ${index + 1} 页标题与前面页面重复（${page.title}），请区分各页核心结论`);
+      }
+      if (titleKey) seenTitles.add(titleKey);
+      const visual = String(page.visual || '').trim().toLowerCase();
+      if (visual && previousVisual && visual === previousVisual) {
+        warnings.push(`第 ${index + 1} 页与上一页视觉母题相同（${visual}），建议错开配图意象`);
+      }
+      if (visual) previousVisual = visual;
+      previousLayout = auditRhythm(page, index, previousLayout, warnings);
+    }
   });
   return warnings;
 }

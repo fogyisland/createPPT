@@ -86,8 +86,8 @@ function coverTitleSize(headline) {
 }
 
 function drawCoverArt(slide, pptx, theme) {
-  addEllipse(slide, pptx, { x: 6.6, y: 0.55, w: 2.3, h: 2.3, color: theme.secondary });
-  addEllipse(slide, pptx, { x: 7.15, y: 2.9, w: 3.4, h: 3.4, color: theme.secondary, transparency: 42 });
+  addEllipse(slide, pptx, { x: 6.6, y: 0.55, w: 2.3, h: 2.3, color: theme.secondary, objectName: '!!bg-orb-1' });
+  addEllipse(slide, pptx, { x: 7.15, y: 2.9, w: 3.4, h: 3.4, color: theme.secondary, transparency: 42, objectName: '!!bg-orb-2' });
   addEllipse(slide, pptx, { x: 6.55, y: 3.3, w: 1.32, h: 1.32, color: theme.accentOnPrimary });
   addEllipse(slide, pptx, { x: 6.81, y: 3.56, w: 0.8, h: 0.8, color: theme.primary });
 }
@@ -113,7 +113,8 @@ function renderCoverSplit(pptx, theme, { title, subtitle, meta, image }) {
   if (image && image.dataUri) {
     addCoverImage(slide, pptx, {
       data: image.dataUri, x: panelX, y: 0, w: panelW, h: SLIDE_H,
-      width: image.width, height: image.height, altText: title || themeLabels(theme).coverAlt
+      width: image.width, height: image.height, altText: title || themeLabels(theme).coverAlt,
+      objectName: '!!hero-image'
     });
     addRect(slide, pptx, { x: panelX, y: 0, w: panelW, h: SLIDE_H, color: theme.primary, transparency: 52 });
     addRect(slide, pptx, { x: panelX, y: SLIDE_H - 0.08, w: panelW, h: 0.08, color: theme.accentOnPrimary });
@@ -122,7 +123,7 @@ function renderCoverSplit(pptx, theme, { title, subtitle, meta, image }) {
   }
   addRect(slide, pptx, { x: panelX - 0.05, y: 0, w: 0.05, h: SLIDE_H, color: theme.accentOnLight });
 
-  addRect(slide, pptx, { x: 0.85, y: 1.12, w: 0.42, h: 0.055, color: theme.accentOnLight });
+  addRect(slide, pptx, { x: 0.85, y: 1.12, w: 0.42, h: 0.055, color: theme.accentOnLight, objectName: '!!header-accent' });
   slide.addText('PRESENTATION', {
     x: 1.42, y: 1.01, w: 3.9, h: 0.28, fontFace: (theme && theme.numFont) || FONT_NUM, fontSize: 10, bold: true,
     charSpacing: 3, color: theme.primaryText, margin: 0
@@ -156,10 +157,10 @@ function renderCoverSplit(pptx, theme, { title, subtitle, meta, image }) {
 
 function renderCoverBleed(pptx, theme, { title, subtitle, meta }) {
   const slide = newSlide(pptx, theme, theme.primary);
-  addEllipse(slide, pptx, { x: 6.1, y: -1.4, w: 5.2, h: 5.2, color: theme.accentOnPrimary, transparency: 84 });
-  addEllipse(slide, pptx, { x: 7.6, y: 2.1, w: 3.4, h: 3.4, color: theme.secondary, transparency: 55 });
+  addEllipse(slide, pptx, { x: 6.1, y: -1.4, w: 5.2, h: 5.2, color: theme.accentOnPrimary, transparency: 84, objectName: '!!bg-orb-1' });
+  addEllipse(slide, pptx, { x: 7.6, y: 2.1, w: 3.4, h: 3.4, color: theme.secondary, transparency: 55, objectName: '!!bg-orb-2' });
   addEllipse(slide, pptx, { x: 8.35, y: 0.55, w: 1.1, h: 1.1, color: theme.accentOnPrimary, transparency: 30 });
-  addRect(slide, pptx, { x: 0.85, y: 1.12, w: 0.42, h: 0.055, color: theme.accentOnPrimary });
+  addRect(slide, pptx, { x: 0.85, y: 1.12, w: 0.42, h: 0.055, color: theme.accentOnPrimary, objectName: '!!header-accent' });
   slide.addText('PRESENTATION', {
     x: 1.42, y: 1.01, w: 3.9, h: 0.28, fontFace: (theme && theme.numFont) || FONT_NUM, fontSize: 10, bold: true,
     charSpacing: 3, color: theme.accentOnPrimary, margin: 0
@@ -192,10 +193,10 @@ function renderCoverBleed(pptx, theme, { title, subtitle, meta }) {
 
 function renderCoverBand(pptx, theme, { title, subtitle, meta }) {
   const slide = newSlide(pptx, theme);
-  addEllipse(slide, pptx, { x: 7.4, y: 0.65, w: 1.9, h: 1.9, color: theme.secondary, transparency: 35 });
-  addEllipse(slide, pptx, { x: 8.35, y: 1.6, w: 0.9, h: 0.9, color: theme.accentOnLight, transparency: 20 });
+  addEllipse(slide, pptx, { x: 7.4, y: 0.65, w: 1.9, h: 1.9, color: theme.secondary, transparency: 35, objectName: '!!bg-orb-1' });
+  addEllipse(slide, pptx, { x: 8.35, y: 1.6, w: 0.9, h: 0.9, color: theme.accentOnLight, transparency: 20, objectName: '!!bg-orb-2' });
   addRect(slide, pptx, { x: 0, y: SLIDE_H - 1.05, w: SLIDE_W, h: 1.05, color: theme.primary });
-  addRect(slide, pptx, { x: 0.85, y: 1.12, w: 0.42, h: 0.055, color: theme.accentOnLight });
+  addRect(slide, pptx, { x: 0.85, y: 1.12, w: 0.42, h: 0.055, color: theme.accentOnLight, objectName: '!!header-accent' });
   slide.addText('PRESENTATION', {
     x: 1.42, y: 1.01, w: 3.9, h: 0.28, fontFace: (theme && theme.numFont) || FONT_NUM, fontSize: 10, bold: true,
     charSpacing: 3, color: theme.primaryText, margin: 0
@@ -320,6 +321,7 @@ function renderToc(pptx, theme, { items, pageNum, total }) {
 
 function renderBullets(pptx, theme, page, items, ctx) {
   const slide = newSlide(pptx, theme);
+  addEllipse(slide, pptx, { x: 8.55, y: 4.05, w: 2.2, h: 2.2, color: theme.primary, transparency: 95, objectName: '!!bg-orb-1' });
   const top = addHeader(slide, pptx, theme, { title: page.title, eyebrow: ctx.eyebrow, summary: page.summary });
 
   const list = items.slice(0, 6);
@@ -337,6 +339,9 @@ function renderBullets(pptx, theme, page, items, ctx) {
   // replace the boxed rows so the copy carries the slide.
   list.forEach((text, index) => {
     const y = startY + index * (rowH + gap);
+    if (index === 0) {
+      addRect(slide, pptx, { x: MARGIN_X - 0.14, y: y + 0.12, w: 0.05, h: Math.max(rowH - 0.24, 0.22), color: theme.accentOnLight });
+    }
     addRect(slide, pptx, {
       x: MARGIN_X, y: y + rowH + gap / 2 - 0.004, w: CONTENT_W, h: 0.008, color: theme.line
     });
@@ -366,6 +371,7 @@ function cardColumns(count) {
 
 function renderCards(pptx, theme, page, items, ctx) {
   const slide = newSlide(pptx, theme);
+  addEllipse(slide, pptx, { x: 8.35, y: 3.85, w: 2.4, h: 2.4, color: theme.primary, transparency: 95, objectName: '!!bg-orb-1' });
   const y = addHeader(slide, pptx, theme, { title: page.title, eyebrow: ctx.eyebrow, summary: page.summary });
 
   const { gap, cardW } = cardColumns(items.length);
@@ -407,6 +413,7 @@ function renderCards(pptx, theme, page, items, ctx) {
 
 function renderStats(pptx, theme, page, metrics, ctx) {
   const slide = newSlide(pptx, theme);
+  addEllipse(slide, pptx, { x: 8.75, y: 4.15, w: 2.0, h: 2.0, color: theme.primary, transparency: 95, objectName: '!!bg-orb-1' });
   const y = addHeader(slide, pptx, theme, { title: page.title, eyebrow: ctx.eyebrow, summary: page.summary });
 
   const { gap, cardW } = cardColumns(metrics.length);
@@ -427,10 +434,10 @@ function renderStats(pptx, theme, page, metrics, ctx) {
       x, y, w: cardW, h, color: theme.surfaceAlt, radius: 0.1,
       line: cardLine(theme), shadow: CARD_SHADOW
     });
-    addRect(slide, pptx, { x: x + pad, y: y + 0.24, w: 0.5, h: 0.07, color: theme.primary });
+    addRect(slide, pptx, { x: x + pad, y: y + 0.24, w: 0.5, h: 0.07, color: index === 0 ? theme.accentOnLight : theme.primary });
     slide.addText(metric.value, {
-      x: x + pad, y: valueY, w: cardW - pad * 2, h: valueH, fontFace: (theme && theme.font) || FONT,
-      fontSize: valueSize, bold: true, color: theme.primaryText, margin: 0,
+      x: x + pad, y: valueY, w: cardW - pad * 2, h: valueH, fontFace: (theme && theme.numFont) || FONT_NUM,
+      fontSize: valueSize, bold: true, charSpacing: -0.5, color: theme.primaryText, margin: 0,
       valign: 'middle', fit: 'shrink'
     });
     addRect(slide, pptx, { x: x + pad, y: dashY, w: 0.42, h: 0.05, color: theme.accentOnLight });
@@ -464,9 +471,9 @@ function renderStatement(pptx, theme, page, items, ctx) {
     width: 7.55, height: quoteH, fontSize: baseSize, minSize: 15, lineSpacing: 1.35
   });
 
-  addEllipse(slide, pptx, { x: 7.35, y: -0.95, w: 3.6, h: 3.6, color: theme.accentOnPrimary, transparency: 82 });
-  addEllipse(slide, pptx, { x: 8.2, y: 0.0, w: 2.0, h: 2.0, color: theme.accentOnPrimary, transparency: 66 });
-  addRect(slide, pptx, { x: 0.95, y: 1.34, w: 0.07, h: 0.56, color: theme.accentOnPrimary });
+  addEllipse(slide, pptx, { x: 7.35, y: -0.95, w: 3.6, h: 3.6, color: theme.accentOnPrimary, transparency: 82, objectName: '!!bg-orb-1' });
+  addEllipse(slide, pptx, { x: 8.2, y: 0.0, w: 2.0, h: 2.0, color: theme.accentOnPrimary, transparency: 66, objectName: '!!bg-orb-2' });
+  addRect(slide, pptx, { x: 0.95, y: 1.34, w: 0.07, h: 0.56, color: theme.accentOnPrimary, objectName: '!!header-accent' });
   slide.addText(page.title || '', {
     x: 1.2, y: 1.35, w: 6.8, h: 0.55, fontFace: (theme && theme.font) || FONT, fontSize: 13, bold: true,
     charSpacing: 1, color: onColor, margin: 0, valign: 'middle', fit: 'shrink'
@@ -498,12 +505,12 @@ function renderSection(pptx, theme, page, items, ctx) {
   const onColor = theme.onPrimary;
   const sectionNo = sectionNumberFromTitle(page.title) || ctx.pageNum;
 
-  addEllipse(slide, pptx, { x: 7.9, y: 3.6, w: 2.9, h: 2.9, color: theme.secondary, transparency: 35 });
+  addEllipse(slide, pptx, { x: 7.9, y: 3.6, w: 2.9, h: 2.9, color: theme.secondary, transparency: 35, objectName: '!!bg-orb-1' });
   slide.addText(pad2(sectionNo), {
     x: 5.9, y: 0.8, w: 3.4, h: 2.5, fontFace: (theme && theme.numFont) || FONT_NUM, fontSize: 130, bold: true,
     color: onColor, transparency: 84, margin: 0, align: 'right', valign: 'middle'
   });
-  addRect(slide, pptx, { x: 0.95, y: 1.3, w: 0.62, h: 0.06, color: theme.accentOnPrimary });
+  addRect(slide, pptx, { x: 0.95, y: 1.3, w: 0.62, h: 0.06, color: theme.accentOnPrimary, objectName: '!!header-accent' });
   slide.addText(`SECTION ${pad2(sectionNo)}`, {
     x: 0.95, y: 1.48, w: 5.0, h: 0.3, fontFace: (theme && theme.numFont) || FONT_NUM, fontSize: 10.5, bold: true,
     charSpacing: 3, color: theme.accentOnPrimary, margin: 0
@@ -583,7 +590,8 @@ function renderImageSplit(pptx, theme, page, items, ctx) {
 
   addCoverImage(slide, pptx, {
     data: ctx.imageData, x: imgX, y: 0, w: imgW, h: SLIDE_H,
-    width: ctx.imageWidth, height: ctx.imageHeight, altText: page.title || themeLabels(theme).imageAlt
+    width: ctx.imageWidth, height: ctx.imageHeight, altText: page.title || themeLabels(theme).imageAlt,
+    objectName: '!!hero-image'
   });
   addRect(slide, pptx, { x: imgX, y: 0, w: 0.07, h: SLIDE_H, color: theme.primary });
   addRect(slide, pptx, { x: imgX - 0.08, y: 0.72, w: 0.15, h: 0.72, color: theme.accentOnLight });
@@ -606,7 +614,8 @@ function renderImageBleed(pptx, theme, page, items, ctx) {
 
   addCoverImage(slide, pptx, {
     data: ctx.imageData, x: imgX, y: 0, w: imgW, h: SLIDE_H,
-    width: ctx.imageWidth, height: ctx.imageHeight, altText: page.title || themeLabels(theme).imageAlt
+    width: ctx.imageWidth, height: ctx.imageHeight, altText: page.title || themeLabels(theme).imageAlt,
+    objectName: '!!hero-image'
   });
   // Ghost number is drawn first so the title and list stay above it.
   slide.addText(pad2(ctx.pageNum), {
@@ -633,10 +642,10 @@ function renderClosing(pptx, theme, { title, subtitle, pageNum, total, footerTex
   const slide = newSlide(pptx, theme, theme.primary);
   const onColor = theme.onPrimary;
 
-  addEllipse(slide, pptx, { x: 6.75, y: 0.7, w: 3.35, h: 3.35, color: theme.accentOnPrimary, transparency: 82 });
-  addEllipse(slide, pptx, { x: 7.75, y: 2.85, w: 1.3, h: 1.3, color: theme.accentOnPrimary });
+  addEllipse(slide, pptx, { x: 6.75, y: 0.7, w: 3.35, h: 3.35, color: theme.accentOnPrimary, transparency: 82, objectName: '!!bg-orb-1' });
+  addEllipse(slide, pptx, { x: 7.75, y: 2.85, w: 1.3, h: 1.3, color: theme.accentOnPrimary, objectName: '!!bg-orb-2' });
   addEllipse(slide, pptx, { x: 8.02, y: 3.12, w: 0.76, h: 0.76, color: theme.primary });
-  addRect(slide, pptx, { x: 0.95, y: 1.56, w: 0.62, h: 0.06, color: theme.accentOnPrimary });
+  addRect(slide, pptx, { x: 0.95, y: 1.56, w: 0.62, h: 0.06, color: theme.accentOnPrimary, objectName: '!!header-accent' });
   slide.addText('THANK YOU', {
     x: 0.95, y: 1.74, w: 4.8, h: 0.32, fontFace: (theme && theme.numFont) || FONT_NUM, fontSize: 11, bold: true,
     charSpacing: 3.5, color: theme.accentOnPrimary, margin: 0

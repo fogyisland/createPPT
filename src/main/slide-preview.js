@@ -19,7 +19,8 @@ const {
   parseFunnel,
   sectionNumberFromTitle,
   isSectionTitle,
-  isClosingTitle
+  isClosingTitle,
+  isTocPage
 } = require('./slide-content');
 const { selectContentLayout, supportsImageLayout } = require('./slide-layouts');
 const { pickCoverVariant } = require('./slide-kit');
@@ -80,14 +81,14 @@ function contentDescriptor(page, index, items, hasImage, sectionOrdinal, labels)
 }
 
 function buildPreviewModel({
-  content, themeId, customPrimary, customTheme, topic, imageIndexes = [], language
+  content, themeId, customPrimary, customTheme, themeMode = 'light', topic, imageIndexes = [], language
 } = {}) {
   const outline = Array.isArray(content && content.outline) ? content.outline : [];
   const deckTitle = String((content && content.title) || '');
   const firstTitle = outline[0] && typeof outline[0] === 'object' ? String(outline[0].title || '') : '';
   const labels = getDeckLabels(language, [topic, deckTitle, firstTitle].filter(Boolean).join(' '));
   const theme = {
-    ...resolveTheme(themeId, customPrimary || (customTheme && customTheme.primary), customTheme),
+    ...resolveTheme(themeId, customPrimary || (customTheme && customTheme.primary), customTheme, themeMode),
     labels
   };
   if (outline.length === 0) {
@@ -117,7 +118,7 @@ function buildPreviewModel({
     imageSupported: true
   }];
 
-  const hasToc = outline.length > 1;
+  const hasToc = outline.length > 1 && isTocPage(outline[1]);
   if (hasToc) {
     slides.push({ kind: 'toc', outlineIndex: 1, pageNum: 2, items: buildTocEntries(outline), imageSupported: false });
   }

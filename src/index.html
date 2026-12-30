@@ -138,6 +138,13 @@
                   <input type="color" id="customThemeColor" class="custom-theme-color" value="#0288d1" title="选择品牌主色">
                   <button id="applyCustomThemeBtn" class="btn btn-quiet btn-sm" type="button">应用品牌色</button>
                 </div>
+                <div class="d-flex align-items-center justify-content-between mt-2 pt-2 border-top">
+                  <span class="custom-theme-label m-0" id="themeModeLabel">浅色系 / 深色系</span>
+                  <div class="form-check form-switch m-0">
+                    <input class="form-check-input" type="checkbox" role="switch" id="themeModeToggle" aria-labelledby="themeModeLabel">
+                    <label class="form-check-label small" for="themeModeToggle" id="themeModeBadge">浅色系</label>
+                  </div>
+                </div>
               </div>
 
               <div class="field-group">
@@ -340,6 +347,10 @@
                   <div class="d-flex align-items-center justify-content-between gap-2 mt-2">
                     <span id="settingsVisualStyleLabel" class="form-text m-0">当前风格：智能混搭（按主题自动组合）</span>
                     <button type="button" id="openStylePickerFromSettings" class="btn btn-outline-primary btn-sm">选择 / 组合风格</button>
+                  </div>
+                  <div class="form-check form-switch mt-2">
+                    <input class="form-check-input" type="checkbox" role="switch" id="aiDynamicSvgToggle">
+                    <label class="form-check-label small" for="aiDynamicSvgToggle">启用 AI 动态 SVG 创作（由文本模型为每页定制专属矢量图，失败时自动回退本地 3D 引擎）</label>
                   </div>
                   <input type="hidden" id="localVisualStyle" value="auto">
                 </div>

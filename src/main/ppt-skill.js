@@ -1,14 +1,84 @@
 // Built-in low-token PPT Skill library. Encodes consulting-grade outline &
-// slide-copying rules in compact DSL notation instead of verbose prose, cutting
-// prompt input tokens by ~45% while preserving strict layout/JSON compliance.
+// slide-copying rules in compact DSL notation, plus adaptive opening/structure
+// strategies driven by scenario Skill and user requirements instead of a rigid
+// "Cover -> TOC -> Chapter" template.
 const { MOTIF_IDS } = require('./visual-art');
 
 const CORE_THEORY_SKILL = [
   '【演示文稿理论框架】开头—主体—结尾，结论先行、以上统下、逻辑递进、首尾呼应；每页仅1个论点，标题即结论。',
-  '开头：第1页封面（summary写副标题），第2页目录（留空，自动由章节生成）。',
-  '主体：有节才有重点，每章=「第X部分 章节名」章节页（summary写核心议题，content写1-3条子议题）+1-4个内容页，按「背景问题→洞察方案→路径证据→行动展望」推进；正文末页为「总结与行动」。',
-  '结尾：大纲最后一页直接写入结束页（title固定为"Thanks"，summary写致谢语如"感谢聆听，欢迎交流与提问"，content留空[]，notes写结束词）。'
+  '开头：第1页为主题封面（summary写副标题/核心定位）；第2页起不固定套用「目录」，应按所匹配的场景 Skill 与用户特别要求灵活安排（可直接抛核心结论、痛点场景、关键数据总览、金句开篇，或在长篇正式汇报中设目录导览）。',
+  '主体：有节才有重点，按叙事逻辑推进；中长篇可设「第X部分 章节名」章节页（summary写核心议题，content写1-3条子议题）统筹1-4个内容页，短篇可直接以内容页展开。',
+  '结尾：根据场景收束（如「总结与行动」「核心诉求」「致谢与Q&A」等），如需独立结束页可写入最后一页（如 title="Thanks"，content=[]）。'
 ].join('\n');
+
+const SKILL_STRATEGIES = {
+  executive: {
+    opening: '封面后第2页直接给「执行摘要 / 核心判断」（用数据卡或要点亮出结论与拍板事项），不强行放空目录；8页以上正式汇报可按需加目录。',
+    closing: '末段落到「决策请求与资源/下一步」，结束页可简洁致谢。'
+  },
+  review: {
+    opening: '封面后第2页先给「阶段总览 / 核心成绩单」（用关键指标卡对比目标与结果），再进入亮点、归因与改进。',
+    closing: '末段聚焦「下阶段行动计划与关键抓手」。'
+  },
+  training: {
+    opening: '封面后第2页用「为什么学 / 痛点与学习收益」引发共鸣，第3页起再按课程模块或步骤示范展开。',
+    closing: '末段用「实操清单 / 练习任务」收尾，便于学员照着做。'
+  },
+  pitch: {
+    opening: '封面后第2页直接抛「市场痛点 / 颠覆性机会 / 一句话愿景」，禁止放传统目录页，用故事张力开局。',
+    closing: '末段明确「融资/合作诉求与里程碑」，有力收束。'
+  },
+  launch: {
+    opening: '封面后第2页用「用户痛点场景」或「核心悬念/金句」切入，紧接产品亮相与核心卖点，不放传统目录与枯燥总结。',
+    closing: '末段以「价格/发布节奏与行动号召（CTA）」收尾。'
+  },
+  academic: {
+    opening: '封面后第2页可按篇幅安排「研究问题与核心发现」或「目录/研究框架」，突出研究缺口与科学严谨性。',
+    closing: '末段呈现「结论、局限与未来展望」，末页可为致谢/Q&A。'
+  },
+  proposal: {
+    opening: '封面后第2页直击「立项必要性与核心目标」，长方案（≥8页）可加目录导览，确保边界、进度与风险清晰。',
+    closing: '末段汇总「预算资源、风险对策与预期收益」。'
+  },
+  marketing: {
+    opening: '封面后第2页用「行业趋势钩子」或「品牌主张金句」开篇，不放呆板目录，快速建立价值认同。',
+    closing: '末段给出「合作政策与下一步行动号召」。'
+  }
+};
+
+function selectOpeningStrategy(directionId = 'auto', topic = '', pages = 8) {
+  const key = String(directionId || 'auto').trim();
+  if (SKILL_STRATEGIES[key]) return SKILL_STRATEGIES[key];
+  const text = String(topic || '').toLowerCase();
+  const count = Number(pages) || 8;
+  if (/(路演|融资|pitch|发布|新品|品牌|宣讲|营销|招商)/.test(text)) {
+    return /(发布|新品)/.test(text) ? SKILL_STRATEGIES.launch : SKILL_STRATEGIES.pitch;
+  }
+  if (/(复盘|述职|总结|年终|季度)/.test(text)) return SKILL_STRATEGIES.review;
+  if (/(培训|教学|课程|入门|教程|实战)/.test(text)) return SKILL_STRATEGIES.training;
+  if (/(答辩|论文|课题|研究|实验)/.test(text)) return SKILL_STRATEGIES.academic;
+  if (/(立项|方案|投标|招标|建设)/.test(text)) return SKILL_STRATEGIES.proposal;
+  if (count <= 6) {
+    return {
+      opening: '短篇幅（≤6页）不设目录页，封面后第2页直接切入核心观点、关键痛点或总览数据。',
+      closing: '末段紧凑收束核心行动或致谢。'
+    };
+  }
+  return {
+    opening: '根据主题气质决定第2页：故事/发布/路演类直接抛痛点或金句；汇报/方案类可用「核心摘要」或「目录导览」开篇。',
+    closing: '末段根据场景用行动号召、决策请求或致谢自然收尾。'
+  };
+}
+
+function describeStructureSkill(directionId = 'auto', topic = '', pages = 8) {
+  const strategy = selectOpeningStrategy(directionId, topic, pages);
+  return [
+    '【Skill 结构编排判定】',
+    `- 优先级最高：若用户主题或参考资料中指定了特定开头、结构或版式要求，必须严格优先按用户要求编排。`,
+    `- 开篇安排：${strategy.opening}`,
+    `- 收尾安排：${strategy.closing}`
+  ].join('\n');
+}
 
 const COMPACT_LAYOUT_SKILL = [
   '版式语法（相邻页错开，禁只写标题或名词短语）：',
@@ -33,11 +103,11 @@ function compactMotifList() {
 function buildChapterRule(pages) {
   const totalPages = Number(pages);
   if (!Number.isFinite(totalPages) || totalPages < 5) {
-    return '页数少于 5 页时不强制单独章节页，仍需按逻辑层次组织，末页直接写入 Thanks。';
+    return '页数少于 5 页时不强制单独章节页，仍需按逻辑层次组织。';
   }
   const bodyPages = totalPages - 4;
   const minChapters = Math.max(1, Math.round(Math.max(bodyPages, 1) / 4));
-  return `共${totalPages}页，扣封面/目录/总结/Thanks后正文 ${Math.max(bodyPages, 1)} 页，正文至少包含 ${minChapters} 个章节页；5 页示例：1封面、2目录、3第一部分、4总结与行动、5Thanks。`;
+  return `共${totalPages}页，正文约 ${Math.max(bodyPages, 1)} 页，可按需设置约 ${minChapters} 个章节页（5 页示例：1封面、2核心开篇/第一部分、3主体展开、4总结与行动、5结束页；若不需要目录或独立章节页，可直接以内容页推进）。`;
 }
 
 module.exports = {
@@ -45,5 +115,7 @@ module.exports = {
   COMPACT_LAYOUT_SKILL,
   COMPACT_COPY_RULES,
   compactMotifList,
-  buildChapterRule
+  buildChapterRule,
+  selectOpeningStrategy,
+  describeStructureSkill
 };

@@ -2,7 +2,8 @@ const MODELS_TIMEOUT_MS = 15000;
 const { THEMES } = require('./themes');
 const { describeThemeGuides } = require('./theme-guide');
 const {
-  CORE_THEORY_SKILL, COMPACT_LAYOUT_SKILL, COMPACT_COPY_RULES, compactMotifList, buildChapterRule
+  CORE_THEORY_SKILL, COMPACT_LAYOUT_SKILL, COMPACT_COPY_RULES,
+  compactMotifList, buildChapterRule, describeStructureSkill
 } = require('./ppt-skill');
 const { normalizeOutlinePlan, normalizePage } = require('./outline-schema');
 const { auditOutline } = require('./slide-qa');
@@ -59,13 +60,14 @@ function buildOutlinePrompt(topic, pages, directionId = DEFAULT_DIRECTION_ID, re
 ${describeDirection(direction.id)}
 
 ${CORE_THEORY_SKILL}
+${describeStructureSkill(direction.id, topic, pages)}
 分节要求：${buildChapterRule(pages)}
 
 只输出合法 JSON（无代码块/多余文字）：
-{"title":"主标题(12-24字)","outline":[{"page":1,"title":"封面","summary":"副标题","content":[],"notes":"开场白","visual":"horizon"},{"page":2,"title":"目录","summary":"","content":[],"notes":"导读","visual":"compass"},{"page":3,"title":"第一部分 章节名","summary":"核心议题","content":["子议题1","子议题2"],"notes":"转场","visual":"layers"},{"page":4,"title":"结论式页标题","summary":"一句话判断(18-42字)","content":["要点1(14-36字)","要点2","要点3"],"notes":"口语备注","visual":"growth"}]}
+{"title":"主标题(12-24字)","outline":[{"page":1,"title":"主题封面标题","summary":"副标题/核心定位","content":[],"notes":"开场白","visual":"horizon"},{"page":2,"title":"按Skill安排的开篇页标题（如核心结论/痛点场景/总览或目录）","summary":"一句话判断(18-42字)","content":["要点1(14-36字)","要点2"],"notes":"口语备注","visual":"compass"},{"page":3,"title":"结论式页标题或第一部分章节名","summary":"一句话判断","content":["要点1","要点2","要点3"],"notes":"口语备注","visual":"growth"}]}
 
 硬性约束：
-1. outline 恰好 ${pages} 页，page 从 1 连续编号；末页为 Thanks 结束页（前 1 页为总结与行动），相邻页面的形态必须错开。
+1. outline 恰好 ${pages} 页，page 从 1 连续编号；不强制固定开头或固定目录页，按上述 Skill 与用户特别要求灵活编排，相邻页面的形态必须错开。
 2. ${COMPACT_COPY_RULES}
 3. ${COMPACT_LAYOUT_SKILL}
 4. ${compactMotifList()}。
@@ -874,6 +876,71 @@ async function listModels(apiEndpoint, apiKey) {
   throw new Error(`获取模型列表失败：${failures[0] || '未知错误'}`);
 }
 
+function buildDynamicSvgPrompt({ topic = '', page = null, theme = null, style = 'auto' } = {}) {
+  const safePage = page && typeof page === 'object' ? page : {};
+  const safeTheme = theme && typeof theme === 'object' ? theme : {};
+  const title = String(safePage.title || topic || '演示文稿').trim();
+  const summary = String(safePage.summary || '').trim();
+  const bullets = (Array.isArray(safePage.content) ? safePage.content : [])
+    .map((item) => (typeof item === 'string' ? item : (item && item.text) || ''))
+    .map((text) => String(text).trim())
+    .filter(Boolean)
+    .slice(0, 4);
+  const primary = `#${String(safeTheme.primary || '1E3A8A').replace(/^#/, '')}`;
+  const secondary = `#${String(safeTheme.secondary || '0F172A').replace(/^#/, '')}`;
+  const accent = `#${String(safeTheme.accent || '38BDF8').replace(/^#/, '')}`;
+  const bg = `#${String(safeTheme.bg || '0B1220').replace(/^#/, '')}`;
+  return `你是资深矢量插画与信息图设计师，请为演示文稿页面直接创作一幅独一无二的 SVG 矢量配图。
+
+页面主题：${title}
+${summary ? `核心观点：${summary}` : ''}
+${bullets.length > 0 ? `关键要点：${bullets.join('；')}` : ''}
+视觉风格倾向：${style || '现代 3D 几何与编辑风信息图'}
+配色规范：主色 ${primary}、辅助色 ${secondary}、点缀高光 ${accent}、背景基调 ${bg}
+
+硬性要求：
+1. 只输出一个合法的 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1200" width="100%" height="100%">...</svg> 代码，不要输出任何 Markdown 代码块或解释文字。
+2. 画面中严禁包含任何 <script>、<foreignObject>、<iframe>、外部图片/URL、事件属性（on*）或复杂大段文字（最多可用简短数字/图标/符号）。
+3. 必须使用丰富的分层几何造型（如渐变、阴影滤镜、立体透视、曲线路径、多面体、符号隐喻），禁止只画几个简单矩形或圆圈。
+4. 竖版构图（1000x1200），主体居中且四周保留至少 12% 的安全边距，确保视觉冲击力与高级质感。`;
+}
+
+function extractSafeSvg(rawText) {
+  const raw = String(rawText || '').trim();
+  const match = raw.match(/<svg\b[^>]*>[\s\S]*?<\/svg>/i);
+  if (!match) return '';
+  let svg = match[0]
+    .replace(/<script\b[\s\S]*?<\/script>/gi, '')
+    .replace(/<foreignObject\b[\s\S]*?<\/foreignObject>/gi, '')
+    .replace(/<iframe\b[\s\S]*?<\/iframe>/gi, '')
+    .replace(/<image\b[^>]*>/gi, '')
+    .replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')
+    .replace(/javascript:/gi, '')
+    .replace(/https?:\/\/(?!www\.w3\.org\/2000\/svg)[^\s"'<>)]+/gi, '');
+  if (!/<svg\b/i.test(svg) || !/<\/svg>/i.test(svg)) return '';
+  if (!/viewBox=/i.test(svg)) {
+    svg = svg.replace(/<svg\b/i, '<svg viewBox="0 0 1000 1200"');
+  }
+  return svg;
+}
+
+async function generateDynamicSvg({ apiEndpoint, apiKey, modelName, topic = '', page = null, theme = null, style = 'auto', reasoningEffort = DEFAULT_REASONING_EFFORT } = {}) {
+  if (!apiKey || !apiEndpoint || !modelName) return null;
+  const prompt = buildDynamicSvgPrompt({ topic, page, theme, style });
+  const reply = await requestChatContent({
+    prompt,
+    apiKey,
+    apiEndpoint,
+    modelName,
+    temperature: 0.75,
+    maxTokens: 3600,
+    timeoutMs: 45000,
+    reasoningEffort
+  });
+  const svg = extractSafeSvg(reply);
+  return svg || null;
+}
+
 module.exports = {
   MAX_REFERENCE_CHARS,
   REASONING_EFFORT_VALUES,
@@ -883,6 +950,9 @@ module.exports = {
   buildReferenceSection,
   buildThemePrompt,
   recommendTheme,
+  buildDynamicSvgPrompt,
+  extractSafeSvg,
+  generateDynamicSvg,
   repairContent,
   buildRepairPrompt,
   parseOutlineReply,

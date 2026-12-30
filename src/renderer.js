@@ -57,6 +57,19 @@ const imageProviderToggle = document.getElementById('imageProviderToggle');
 const imageProviderHint = document.getElementById('imageProviderHint');
 const imageLocalInfo = document.getElementById('imageLocalInfo');
 const localVisualStyleSelect = document.getElementById('localVisualStyle');
+const aiDynamicSvgToggle = document.getElementById('aiDynamicSvgToggle');
+const themeModeToggle = document.getElementById('themeModeToggle');
+const themeModeBadge = document.getElementById('themeModeBadge');
+
+function currentThemeMode() {
+  return themeModeToggle?.checked ? 'dark' : 'light';
+}
+
+function updateThemeModeLabel() {
+  if (themeModeBadge) {
+    themeModeBadge.textContent = currentThemeMode() === 'dark' ? '深色系' : '浅色系';
+  }
+}
 const imageCloudConfig = document.getElementById('imageCloudConfig');
 const imageModeToggle = document.getElementById('imageModeToggle');
 const imageModeHint = document.getElementById('imageModeHint');
@@ -126,6 +139,7 @@ const VISUAL_STYLE_GROUPS = [
     label: '创意与发布',
     styles: [
       { id: 'frosted', label: '极光磨砂玻璃', desc: '极光渐变底 + 通透磨砂框' },
+      { id: 'one_skill', label: 'One Skill 暗黑玻璃', desc: '深曜石底 + 电光渐变 + 磨砂玻璃边框' },
       { id: 'duotone', label: '双色撞色波普', desc: '主辅色强撞 + 纯白高光' },
       { id: 'gradient_mesh', label: '弥散渐变流体', desc: '多点彩色弥散光斑' },
       { id: 'sunset_glow', label: '落日暖光剪影', desc: '暖调余晖渐变 + 柔光轮廓' }
@@ -149,6 +163,7 @@ const VISUAL_STYLE_PRESETS = [
   { label: '科技未来组合', value: 'combo:studio3d,neon,blueprint,metallic,cybergrid' },
   { label: '商务咨询组合', value: 'combo:editorial,minimal3d,corporate_glass,monolith' },
   { label: '创意发布组合', value: 'combo:frosted,duotone,gradient_mesh,sunset_glow' },
+  { label: 'One Skill 暗黑玻璃组合', value: 'combo:one_skill,frosted,cybergrid' },
   { label: '柔和人文组合', value: 'combo:clay,pastel_paper,nordic_mist,warm_sand' }
 ];
 
@@ -284,6 +299,8 @@ const generatedImages = {};
 // `key` fingerprints the page copy + theme at generation time so the UI can
 // flag "stale" art after edits or theme switches without extra hashing.
 const generatedImageMeta = {};
+// Bumped for every batch run so repeated "生成配图" clicks draw new artwork.
+let imageRunVariant = 0;
 let previewImageSupport = {};
 let themeRedrawSeq = 0;
 
@@ -424,6 +441,13 @@ async function loadSettings() {
     if (localVisualStyleSelect) {
       localVisualStyleSelect.value = settings.localVisualStyle || 'auto';
     }
+    if (aiDynamicSvgToggle) {
+      aiDynamicSvgToggle.checked = Boolean(settings.aiDynamicSvg);
+    }
+    if (themeModeToggle) {
+      themeModeToggle.checked = settings.themeMode === 'dark';
+      updateThemeModeLabel();
+    }
     updateVisualStyleLabels();
   } catch (err) {
     console.error('Failed to load settings:', err);
@@ -507,6 +531,8 @@ saveSettingsBtn?.addEventListener('click', async () => {
     templateId: templateSelect?.value || '',
     imageConfigMode: currentImageConfigMode,
     imageProvider: currentImageProvider,
+    aiDynamicSvg: Boolean(aiDynamicSvgToggle?.checked),
+    themeMode: currentThemeMode(),
     localVisualStyle: localVisualStyleSelect?.value || 'auto',
     imageApiEndpoint: imageApiEndpointInput?.value || '',
     imageApiKey: imageApiKeyInput?.value || '',
@@ -1084,7 +1110,7 @@ function validateImageSettings(settings) {
   return '';
 }
 
-async function generateLocalImageForPage(pageData, index, progress, previousMotif) {
+async function generateLocalImageForPage(pageData, index, progress, previousMotif, variant = 0) {
   updateProgress(
     Math.round(((progress.position - 1) / progress.total) * 100),
     `本地绘制第 ${index + 1} 页配图（${progress.position}/${progress.total}）...`
@@ -1094,6 +1120,7 @@ async function generateLocalImageForPage(pageData, index, progress, previousMoti
       page: pageData,
       index,
       previousMotif,
+      variant,
       style: localVisualStyleSelect?.value || 'auto',
       topic: topicInput.value.trim(),
       direction: directionSelect?.value || 'auto',
@@ -1105,6 +1132,7 @@ async function generateLocalImageForPage(pageData, index, progress, previousMoti
       generatedImageMeta[index] = {
         motif: result.motif || '',
         provider: 'local',
+        variant,
         key: imageContentKey(index, pageData)
       };
       renderGeneratedImage(index, result.dataUrl, pageData);
@@ -1239,7 +1267,7 @@ async function runCloudImageBatch({ targets, settings, theme, job, outline }) {
   return { failures, hasFatalFailure, done };
 }
 
-async function runImageBatch({ targets, isLocal, settings, theme, job }) {
+async function runImageBatch({ targets, isLocal, settings, theme, job, runVariant = 0 }) {
   const outline = currentContent.outline;
   if (!isLocal) return runCloudImageBatch({ targets, settings, theme, job, outline });
   const failures = [];
@@ -1250,7 +1278,7 @@ async function runImageBatch({ targets, isLocal, settings, theme, job }) {
     if (job.canceled) break;
     const index = targets[position];
     const progress = { position: position + 1, total: targets.length };
-    const outcome = await generateLocalImageForPage(outline[index], index, progress, previousMotif);
+    const outcome = await generateLocalImageForPage(outline[index], index, progress, previousMotif, runVariant);
     if (!outcome.failure) {
       done += 1;
       previousMotif = outcome.motif || previousMotif;
@@ -1310,10 +1338,13 @@ async function generateAllImages({ onlyMissing = false } = {}) {
   activeImageJob = job;
   const isLocal = settings.provider === 'local';
   const theme = themes[currentThemeId] || themes.corporate;
+  // Every batch run rotates the composition variant, so pressing "生成配图"
+  // again produces new artwork instead of repeating the previous pictures.
+  imageRunVariant += 1;
   updateProgress(0, isLocal ? '正在本地绘制配图...' : '正在生成配图...');
   let outcome;
   try {
-    outcome = await runImageBatch({ targets, isLocal, settings, theme, job });
+    outcome = await runImageBatch({ targets, isLocal, settings, theme, job, runVariant: imageRunVariant });
   } finally {
     activeImageJob = null;
     if (cancelBtn) cancelBtn.classList.add('d-none');
@@ -1344,9 +1375,12 @@ async function regeneratePageImage(index, trigger) {
   const pageData = outline[index];
   const theme = themes[currentThemeId] || themes.corporate;
   const progress = { position: 1, total: 1 };
+  // Every manual redraw bumps the page variant, so the composition changes
+  // instead of re-rendering the very same picture.
+  const variant = ((generatedImageMeta[index] && generatedImageMeta[index].variant) || 0) + 1;
   try {
     const outcome = settings.provider === 'local'
-      ? await generateLocalImageForPage(pageData, index, progress, neighborMotif(index))
+      ? await generateLocalImageForPage(pageData, index, progress, neighborMotif(index), variant)
       : await generateCloudImageForPage(pageData, index, progress, settings, theme, '');
     if (outcome.failure) {
       showError(`配图失败：${outcome.failure}`);
@@ -1387,6 +1421,8 @@ async function redrawLocalImagesForTheme(indexes) {
         page: pageData,
         index,
         motif: meta.motif || '',
+        // Theme switches keep the composition and only repaint it.
+        variant: meta.variant || 0,
         style: localVisualStyleSelect?.value || 'auto',
         topic: topicInput.value.trim(),
         direction: directionSelect?.value || 'auto',
@@ -1401,6 +1437,7 @@ async function redrawLocalImagesForTheme(indexes) {
       generatedImageMeta[index] = {
         motif: result.motif || meta.motif || '',
         provider: 'local',
+        variant: meta.variant || 0,
         key: imageContentKey(index, pageData)
       };
       renderGeneratedImage(index, result.dataUrl, pageData);
@@ -1469,6 +1506,7 @@ async function generateFinalPPT() {
       content: currentContent,
       themeId: currentThemeId || styleSelect.value,
       customPrimary: themes.custom?.primary || customThemePrimary,
+      themeMode: currentThemeMode(),
       language: currentLanguage(),
       images: generatedImages,
       topic: topicInput.value.trim()
@@ -1532,6 +1570,7 @@ async function exportDeckWithFormat(format, trigger) {
       content: currentContent,
       themeId: currentThemeId || styleSelect.value,
       customPrimary: themes.custom?.primary || customThemePrimary,
+      themeMode: currentThemeMode(),
       language: currentLanguage(),
       topic: topicInput.value.trim(),
       images: generatedImages
@@ -1880,10 +1919,17 @@ function previewContext() {
   return {
     themeId: currentThemeId || styleSelect.value,
     customPrimary: themes.custom?.primary || customThemePrimary,
+    themeMode: currentThemeMode(),
     topic: topicInput.value.trim(),
     language: currentLanguage()
   };
 }
+
+themeModeToggle?.addEventListener('change', () => {
+  updateThemeModeLabel();
+  window.electronAPI?.saveSettings?.({ themeMode: currentThemeMode() }).catch(() => {});
+  schedulePreviewRefresh(0);
+});
 
 function paintPreviewHosts() {
   if (!previewModel || !window.SlidePreview) return;

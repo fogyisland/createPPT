@@ -4,6 +4,35 @@
 // painter's-algorithm depth sorting, 3-point lighting (lit/mid/shadow facets),
 // specular bevels, and volumetric glow, then rasterised by offscreen Chromium.
 const { mixColors, ensureContrast } = require('./themes').colorUtils;
+const { selectIconId, renderIconBadge } = require('./visual-icons');
+const {
+  r2,
+  between,
+  hex,
+  pickVariant,
+  isoProject,
+  isoBox,
+  specialAccents
+} = require('./visual-shapes');
+const {
+  drawNetworkHex,
+  drawNetworkHelix,
+  drawGrowthSpiral,
+  drawGrowthRocket,
+  drawOrbitGyro,
+  drawLayersDiscs,
+  drawLayersPyramid,
+  drawWaveFluid,
+  drawGridTowers,
+  drawCompassRadar,
+  drawFlowGears,
+  drawSparkPrism,
+  drawHorizonPortal,
+  drawShield,
+  drawPuzzle,
+  drawHourglass,
+  drawBrain
+} = require('./visual-motifs-extra');
 
 const CANVAS_W = 1000;
 const CANVAS_H = 1200;
@@ -74,6 +103,30 @@ const MOTIFS = [
     label: '未来地平线',
     hint: '未来、展望、机遇、新篇',
     keywords: ['未来', '展望', '机遇', '新篇', '远景', '启航', '下一个', '三年', '明天', '希冀']
+  },
+  {
+    id: 'shield',
+    label: '安全护盾',
+    hint: '安全、合规、风控、保障',
+    keywords: ['安全', '风控', '合规', '防护', '隐私', '保障', '信任', '稳定', '可靠']
+  },
+  {
+    id: 'puzzle',
+    label: '协同拼图',
+    hint: '整合、模块、方案、闭环',
+    keywords: ['拼图', '整合', '模块', '闭环', '融合', '配套', '组合', '协同']
+  },
+  {
+    id: 'hourglass',
+    label: '效率时间',
+    hint: '效率、周期、节奏、里程碑',
+    keywords: ['时间', '周期', '节奏', '里程碑', '交付', '提速', '工期', '节点']
+  },
+  {
+    id: 'brain',
+    label: '智能引擎',
+    hint: 'AI、模型、算法、认知',
+    keywords: ['模型', '算法', '算力', '引擎', '认知', '推理', '大模型', '芯片', 'ai']
   }
 ];
 
@@ -106,6 +159,7 @@ const VISUAL_STYLE_GROUPS = [
     label: '创意与发布',
     styles: [
       { id: 'frosted', label: '极光磨砂玻璃', desc: '极光渐变底 + 通透磨砂框' },
+      { id: 'one_skill', label: 'One Skill 暗黑玻璃', desc: '深曜石底 + 电光渐变 + 磨砂玻璃边框' },
       { id: 'duotone', label: '双色撞色波普', desc: '主辅色强撞 + 纯白高光' },
       { id: 'gradient_mesh', label: '弥散渐变流体', desc: '多点彩色弥散光斑' },
       { id: 'sunset_glow', label: '落日暖光剪影', desc: '暖调余晖渐变 + 柔光轮廓' }
@@ -181,8 +235,8 @@ const DIRECTION_STYLE_POOLS = {
   executive: ['studio3d', 'editorial', 'minimal3d', 'frosted'],
   review: ['editorial', 'minimal3d', 'studio3d', 'clay'],
   training: ['clay', 'frosted', 'editorial', 'minimal3d'],
-  pitch: ['studio3d', 'frosted', 'duotone', 'metallic'],
-  launch: ['duotone', 'frosted', 'clay', 'studio3d'],
+  pitch: ['one_skill', 'studio3d', 'frosted', 'duotone', 'metallic'],
+  launch: ['one_skill', 'duotone', 'frosted', 'clay', 'studio3d'],
   academic: ['blueprint', 'editorial', 'minimal3d', 'studio3d'],
   proposal: ['blueprint', 'studio3d', 'editorial', 'metallic'],
   marketing: ['duotone', 'clay', 'frosted', 'studio3d']
@@ -206,6 +260,11 @@ function pickStylePool(topic = '', page = null, direction = 'auto') {
   return CONCRETE_STYLES;
 }
 
+const DARK_STYLE_IDS = new Set([
+  'studio3d', 'neon', 'blueprint', 'metallic', 'cybergrid',
+  'corporate_glass', 'monolith', 'frosted', 'one_skill', 'gradient_mesh', 'sunset_glow'
+]);
+
 function resolveVisualStyle(style, index = 0, seed = '', context = null) {
   const normalized = normalizeVisualStyle(style);
   if (normalized && normalized.startsWith('combo:')) {
@@ -214,9 +273,13 @@ function resolveVisualStyle(style, index = 0, seed = '', context = null) {
     return comboPool[pick];
   }
   if (normalized && normalized !== 'auto') return normalized;
-  const pool = context
+  let pool = context
     ? pickStylePool(context.topic, context.page, context.direction)
     : CONCRETE_STYLES;
+  if (context && context.theme && context.theme.isDark) {
+    const darkPool = pool.filter((id) => DARK_STYLE_IDS.has(id));
+    pool = darkPool.length > 0 ? darkPool : ['one_skill', 'studio3d', 'frosted', 'corporate_glass'];
+  }
   const pick = (Math.abs(Number(index) || 0) + hashString(String(seed || 'slide'))) % pool.length;
   return pool[pick];
 }
@@ -259,6 +322,24 @@ function pickDifferentMotif(index, previousMotif) {
   return candidate === previousMotif ? MOTIFS[(index + 1) % MOTIFS.length].id : candidate;
 }
 
+function normalizeItemText(item) {
+  const raw = typeof item === 'string' ? item : (item && item.text) || '';
+  return String(raw || '').replace(/\s+/g, ' ').trim();
+}
+
+// Stable content signature of a page: title + key message + bullets. It is
+// part of every illustration seed, so editing or AI-rewriting a page always
+// produces a different artwork instead of the very same picture.
+function pageFingerprint(page) {
+  const title = String((page && page.title) || '').replace(/\s+/g, ' ').trim();
+  const summary = String((page && page.summary) || '').replace(/\s+/g, ' ').trim();
+  const content = (Array.isArray(page && page.content) ? page.content : [])
+    .map(normalizeItemText)
+    .filter(Boolean)
+    .join('｜');
+  return `${title}#${summary}#${content}`;
+}
+
 function selectMotif(page, index = 0, previousMotif = '') {
   const explicit = normalizeMotif(page && (page.visual || page.motif));
   if (explicit && explicit !== previousMotif) return explicit;
@@ -272,7 +353,9 @@ function selectMotif(page, index = 0, previousMotif = '') {
       || scored.find((item) => item.id !== previousMotif);
     return (fresh || scored[0]).id;
   }
-  const seed = hashString(`${(page && page.title) || ''}#${index}`);
+  // No keyword hit: derive the motif from the page content fingerprint so two
+  // pages with different copy do not collapse onto the same illustration.
+  const seed = hashString(`${pageFingerprint(page)}#${index}`);
   return pickDifferentMotif(seed, previousMotif);
 }
 
@@ -283,18 +366,6 @@ function describeMotifGuides() {
 function motifLabel(id) {
   const found = MOTIFS.find((motif) => motif.id === id);
   return found ? found.label : '';
-}
-
-function r2(value) {
-  return Math.round(value * 100) / 100;
-}
-
-function between(rnd, min, max) {
-  return min + rnd() * (max - min);
-}
-
-function hex(color) {
-  return `#${String(color).replace(/^#/, '').toUpperCase()}`;
 }
 
 function buildPalette(theme, styleId = 'studio3d') {
@@ -316,17 +387,17 @@ function buildPalette(theme, styleId = 'studio3d') {
     frameInk: WHITE,
     isLightBg: false
   };
+  let palette = base;
   if (styleId === 'frosted') {
-    return {
+    palette = {
       ...base,
       deepA: mixColors(theme.primary, '1E293B', 0.62),
       deepB: mixColors(theme.accent, '1E293B', 0.52),
       deepC: mixColors(theme.secondary, '0F172A', 0.58)
     };
-  }
-  if (styleId === 'editorial') {
+  } else if (styleId === 'editorial') {
     const paper = mixColors(theme.bg || 'FFFFFF', 'FAF7F2', 0.45);
-    return {
+    palette = {
       ...base,
       deepA: paper,
       deepB: mixColors(paper, theme.primary, 0.92),
@@ -336,9 +407,8 @@ function buildPalette(theme, styleId = 'studio3d') {
       frameInk: theme.ink || '1A2230',
       isLightBg: true
     };
-  }
-  if (styleId === 'clay') {
-    return {
+  } else if (styleId === 'clay') {
+    palette = {
       ...base,
       deepA: mixColors(theme.primary, 'F4F6FA', 0.22),
       deepB: mixColors(theme.accent, 'FFF7F0', 0.26),
@@ -350,26 +420,23 @@ function buildPalette(theme, styleId = 'studio3d') {
       frameInk: theme.ink || '1A2230',
       isLightBg: true
     };
-  }
-  if (styleId === 'neon') {
-    return {
+  } else if (styleId === 'neon') {
+    palette = {
       ...base,
       deepA: '070B14',
       deepB: '04060C',
       deepC: mixColors(theme.primary, '05070E', 0.22)
     };
-  }
-  if (styleId === 'blueprint') {
+  } else if (styleId === 'blueprint') {
     const bp = mixColors(theme.secondary, '0B2545', 0.52);
-    return {
+    palette = {
       ...base,
       deepA: bp,
       deepB: mixColors(theme.primary, '071930', 0.45),
       deepC: mixColors(theme.secondary, '051124', 0.6)
     };
-  }
-  if (styleId === 'duotone') {
-    return {
+  } else if (styleId === 'duotone') {
+    palette = {
       ...base,
       deepA: theme.secondary,
       deepB: theme.primary,
@@ -377,9 +444,8 @@ function buildPalette(theme, styleId = 'studio3d') {
       lit: mixColors(theme.accent, 'FFFFFF', 0.62),
       hotLit: WHITE
     };
-  }
-  if (styleId === 'metallic') {
-    return {
+  } else if (styleId === 'metallic') {
+    palette = {
       ...base,
       deepA: '111827',
       deepB: mixColors(theme.primary, '1F2937', 0.28),
@@ -388,9 +454,8 @@ function buildPalette(theme, styleId = 'studio3d') {
       soft: mixColors(theme.accent, 'FFFFFF', 0.72),
       shade: mixColors(theme.secondary, '030712', 0.78)
     };
-  }
-  if (styleId === 'minimal3d') {
-    return {
+  } else if (styleId === 'minimal3d') {
+    palette = {
       ...base,
       deepA: 'F8FAFC',
       deepB: 'FFFFFF',
@@ -400,26 +465,23 @@ function buildPalette(theme, styleId = 'studio3d') {
       frameInk: theme.ink || '1E293B',
       isLightBg: true
     };
-  }
-  if (styleId === 'cybergrid') {
-    return {
+  } else if (styleId === 'cybergrid') {
+    palette = {
       ...base,
       deepA: '090418',
       deepB: mixColors(theme.primary, '0A051E', 0.25),
       deepC: mixColors(theme.accent, '050210', 0.22),
       hot: ensureContrast(theme.accent, '090418', 5.0, 'FFFFFF')
     };
-  }
-  if (styleId === 'corporate_glass') {
-    return {
+  } else if (styleId === 'corporate_glass') {
+    palette = {
       ...base,
       deepA: mixColors(theme.secondary, '0F172A', 0.65),
       deepB: mixColors(theme.primary, '0F172A', 0.58),
       deepC: mixColors(theme.primary, '1E293B', 0.72)
     };
-  }
-  if (styleId === 'monolith') {
-    return {
+  } else if (styleId === 'monolith') {
+    palette = {
       ...base,
       deepA: '121316',
       deepB: '1A1C20',
@@ -427,26 +489,23 @@ function buildPalette(theme, styleId = 'studio3d') {
       lit: mixColors(theme.accent, 'FFFFFF', 0.45),
       shade: '090A0C'
     };
-  }
-  if (styleId === 'gradient_mesh') {
-    return {
+  } else if (styleId === 'gradient_mesh') {
+    palette = {
       ...base,
       deepA: mixColors(theme.primary, '312E81', 0.55),
       deepB: mixColors(theme.accent, '1E1B4B', 0.48),
       deepC: mixColors(theme.secondary, '0F172A', 0.6)
     };
-  }
-  if (styleId === 'sunset_glow') {
-    return {
+  } else if (styleId === 'sunset_glow') {
+    palette = {
       ...base,
       deepA: mixColors(theme.primary, '431407', 0.45),
       deepB: mixColors(theme.accent, '7C2D12', 0.42),
       deepC: mixColors(theme.secondary, '1C1917', 0.55)
     };
-  }
-  if (styleId === 'pastel_paper') {
+  } else if (styleId === 'pastel_paper') {
     const bg = mixColors(theme.primary, 'F5F3EE', 0.12);
-    return {
+    palette = {
       ...base,
       deepA: bg,
       deepB: mixColors(theme.accent, 'FAF8F5', 0.15),
@@ -456,9 +515,8 @@ function buildPalette(theme, styleId = 'studio3d') {
       frameInk: theme.ink || '334155',
       isLightBg: true
     };
-  }
-  if (styleId === 'nordic_mist') {
-    return {
+  } else if (styleId === 'nordic_mist') {
+    palette = {
       ...base,
       deepA: 'EEF2F6',
       deepB: 'F8FAFC',
@@ -468,9 +526,8 @@ function buildPalette(theme, styleId = 'studio3d') {
       frameInk: '334155',
       isLightBg: true
     };
-  }
-  if (styleId === 'warm_sand') {
-    return {
+  } else if (styleId === 'warm_sand') {
+    palette = {
       ...base,
       deepA: 'F7F1E8',
       deepB: 'FBF8F3',
@@ -480,38 +537,30 @@ function buildPalette(theme, styleId = 'studio3d') {
       frameInk: '44403C',
       isLightBg: true
     };
+  } else if (styleId === 'one_skill') {
+    palette = {
+      ...base,
+      deepA: '0F1117',
+      deepB: '0B0F19',
+      deepC: mixColors(theme.accent, '7928CA', 0.45),
+      glow: mixColors(theme.accent, '00DFD8', 0.5),
+      hot: ensureContrast(mixColors(theme.accent, '00DFD8', 0.45), '0F1117', 4.8, 'FFFFFF'),
+      lit: mixColors(theme.primary, 'FFFFFF', 0.48),
+      soft: mixColors('00DFD8', 'FFFFFF', 0.4),
+      frameInk: 'F8FAFC'
+    };
   }
-  return base;
-}
-
-// Isometric projection helper: maps 3D (x, y, z) where z is up to 2D canvas.
-function isoProject(ox, oy, x, y, z = 0) {
-  return {
-    x: r2(ox + (x - y) * 0.866),
-    y: r2(oy + (x + y) * 0.5 - z)
-  };
-}
-
-// Renders a true 3D isometric prism with 3-point lighting (top lit, left mid,
-// right shaded) and specular edge highlights.
-function isoBox(ox, oy, x, y, z, dx, dy, dz, colors) {
-  const p001 = isoProject(ox, oy, x, y, z + dz);
-  const p101 = isoProject(ox, oy, x + dx, y, z + dz);
-  const p111 = isoProject(ox, oy, x + dx, y + dy, z + dz);
-  const p011 = isoProject(ox, oy, x, y + dy, z + dz);
-  const p100 = isoProject(ox, oy, x + dx, y, z);
-  const p110 = isoProject(ox, oy, x + dx, y + dy, z);
-  const p010 = isoProject(ox, oy, x, y + dy, z);
-  const top = `${p001.x},${p001.y} ${p101.x},${p101.y} ${p111.x},${p111.y} ${p011.x},${p011.y}`;
-  const left = `${p011.x},${p011.y} ${p111.x},${p111.y} ${p110.x},${p110.y} ${p010.x},${p010.y}`;
-  const right = `${p111.x},${p111.y} ${p101.x},${p101.y} ${p100.x},${p100.y} ${p110.x},${p110.y}`;
-  return `<g>
-    <polygon points="${left}" fill="${colors.left}" opacity="${colors.opacity ?? 0.96}"/>
-    <polygon points="${right}" fill="${colors.right}" opacity="${colors.opacity ?? 0.96}"/>
-    <polygon points="${top}" fill="${colors.top}" opacity="${colors.opacity ?? 0.99}"/>
-    <polyline points="${p011.x},${p011.y} ${p111.x},${p111.y} ${p101.x},${p101.y}" fill="none" stroke="${WHITE}" stroke-opacity="0.58" stroke-width="2" stroke-linejoin="round"/>
-    <line x1="${p111.x}" y1="${p111.y}" x2="${p110.x}" y2="${p110.y}" stroke="${WHITE}" stroke-opacity="0.32" stroke-width="1.6"/>
-  </g>`;
+  if (theme && theme.isDark && palette.isLightBg) {
+    return {
+      ...palette,
+      deepA: theme.bg || '0F1117',
+      deepB: theme.surface || '161B26',
+      deepC: mixColors(theme.primary, '070B16', 0.32),
+      frameInk: 'F8FAFC',
+      isLightBg: false
+    };
+  }
+  return palette;
 }
 
 function svgDefs(p) {
@@ -547,6 +596,11 @@ function svgDefs(p) {
       <stop offset="0" stop-color="${WHITE}" stop-opacity="0.3"/>
       <stop offset="0.5" stop-color="${WHITE}" stop-opacity="0.1"/>
       <stop offset="1" stop-color="${WHITE}" stop-opacity="0.03"/>
+    </linearGradient>
+    <linearGradient id="oneSkillRim" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="${WHITE}" stop-opacity="0.58"/>
+      <stop offset="0.5" stop-color="${hex(p.hot)}" stop-opacity="0.34"/>
+      <stop offset="1" stop-color="${WHITE}" stop-opacity="0.08"/>
     </linearGradient>
     <linearGradient id="metal" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0" stop-color="${WHITE}" stop-opacity="0.58"/>
@@ -604,6 +658,16 @@ function backgroundLayer(p, rnd, styleId = 'studio3d') {
       <circle cx="500" cy="590" r="390" fill="none" stroke="${WHITE}" stroke-opacity="0.16" stroke-width="1.5" stroke-dasharray="8 8"/>
       <ellipse cx="500" cy="990" rx="340" ry="56" fill="url(#floorShadow)" opacity="0.5"/>`;
   }
+  if (styleId === 'one_skill') {
+    return `<rect width="${CANVAS_W}" height="${CANVAS_H}" fill="url(#bg)"/>
+      <circle cx="${r2(haloX)}" cy="${r2(haloY)}" r="${r2(haloR * 1.1)}" fill="#7928CA" opacity="0.34" filter="url(#blur)"/>
+      <circle cx="${r2(blurX)}" cy="${r2(blurY)}" r="${r2(between(rnd, 260, 360))}" fill="#00DFD8" opacity="0.24" filter="url(#blur)"/>
+      <g stroke="${WHITE}" stroke-opacity="0.05" stroke-width="1">
+        ${Array.from({ length: 7 }, (_, i) => `<line x1="${125 * (i + 1)}" y1="60" x2="${125 * (i + 1)}" y2="1140"/>`).join('')}
+      </g>
+      <rect x="60" y="60" width="880" height="1080" rx="38" fill="url(#glass)" fill-opacity="0.52" stroke="url(#oneSkillRim)" stroke-width="2.2" filter="url(#shadow)"/>
+      <ellipse cx="500" cy="990" rx="340" ry="56" fill="url(#floorShadow)" opacity="0.56"/>`;
+  }
   if (styleId === 'frosted' || styleId === 'corporate_glass' || styleId === 'gradient_mesh') {
     return `<rect width="${CANVAS_W}" height="${CANVAS_H}" fill="url(#bg)"/>
       <circle cx="${r2(haloX)}" cy="${r2(haloY)}" r="${r2(haloR * 1.15)}" fill="${hex(p.glow)}" opacity="0.34" filter="url(#blur)"/>
@@ -635,7 +699,7 @@ function frameLayer(p, styleId = 'studio3d', tokens = null) {
       </g>`
     : `<circle cx="90" cy="1110" r="4.5" fill="${hex(p.hot)}" opacity="0.85"/>
        <line x1="108" y1="1110" x2="180" y2="1110" stroke="${stroke}" stroke-opacity="${opacity}" stroke-width="2" stroke-linecap="round"/>`;
-  if (styleId === 'frosted' || styleId === 'clay') return badge;
+  if (styleId === 'frosted' || styleId === 'clay' || styleId === 'one_skill') return badge;
   return `<g fill="none" stroke="${stroke}" stroke-opacity="${opacity}" stroke-width="2" stroke-linecap="round">
       <path d="M56 88 V56 H88"/>
       <path d="M912 56 H944 V88"/>
@@ -983,17 +1047,21 @@ function drawHorizon(p, rnd) {
     </g>`;
 }
 
-const DRAWERS = {
-  network: drawNetwork,
-  growth: drawGrowth,
-  orbit: drawOrbit,
-  layers: drawLayers,
-  wave: drawWave,
-  grid: drawGrid,
-  compass: drawCompass,
-  flow: drawFlow,
-  spark: drawSpark,
-  horizon: drawHorizon
+const DRAWER_VARIANTS = {
+  network: [drawNetwork, drawNetworkHex, drawNetworkHelix],
+  growth: [drawGrowth, drawGrowthSpiral, drawGrowthRocket],
+  orbit: [drawOrbit, drawOrbitGyro],
+  layers: [drawLayers, drawLayersDiscs, drawLayersPyramid],
+  wave: [drawWave, drawWaveFluid],
+  grid: [drawGrid, drawGridTowers],
+  compass: [drawCompass, drawCompassRadar],
+  flow: [drawFlow, drawFlowGears],
+  spark: [drawSpark, drawSparkPrism],
+  horizon: [drawHorizon, drawHorizonPortal],
+  shield: [drawShield],
+  puzzle: [drawPuzzle],
+  hourglass: [drawHourglass],
+  brain: [drawBrain]
 };
 
 function styleCssLayer(p, styleId) {
@@ -1009,30 +1077,41 @@ function styleCssLayer(p, styleId) {
   if (styleId === 'clay') {
     return `<style>.scene-art polyline,.scene-art line{stroke-opacity:0.15 !important;}</style>`;
   }
+  if (styleId === 'one_skill') {
+    return `<style>.scene-art polygon,.scene-art rect{stroke:${WHITE} !important;stroke-opacity:0.42 !important;stroke-width:1.8px !important;}</style>`;
+  }
   return '';
 }
 
 function buildVisualSvg({ theme, motif, seed, style, index = 0, page = null, topic = '', direction = 'auto' }) {
   const motifId = normalizeMotif(motif) || 'spark';
-  const styleId = resolveVisualStyle(style, index, seed || motifId, { topic, page, direction });
+  const styleId = resolveVisualStyle(style, index, seed || motifId, { topic, page, direction, theme });
   const rnd = seededRandom(seed);
   const palette = buildPalette(theme, styleId);
   const tokens = extractSceneTokens({ topic, page });
-  const drawer = DRAWERS[motifId];
+  const variants = DRAWER_VARIANTS[motifId] || DRAWER_VARIANTS.spark;
+  const drawer = variants[pickVariant(rnd, variants.length)];
+  const iconId = selectIconId(page, motifId);
+  const iconBadge = renderIconBadge(118, 134, 42, iconId, palette);
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${CANVAS_W} ${CANVAS_H}" preserveAspectRatio="xMidYMid slice" width="100%" height="100%" role="img" aria-label="${motifLabel(motifId)}">
     ${svgDefs(palette)}
     ${styleCssLayer(palette, styleId)}
     ${backgroundLayer(palette, rnd, styleId)}
+    ${specialAccents(palette, rnd, styleId)}
     <g class="scene-art">${drawer(palette, rnd, tokens)}</g>
+    ${iconBadge}
     ${frameLayer(palette, styleId, tokens)}
     ${accentDots(palette, rnd)}
   </svg>`;
 }
 
-function buildVisualHtml({ theme, page, index = 0, motif, seed, style, topic = '', direction = 'auto' }) {
+function buildVisualHtml({ theme, page, index = 0, motif, seed, style, topic = '', direction = 'auto', variant = 0 }) {
   const chosen = normalizeMotif(motif) || selectMotif(page, index);
-  const svgSeed = seed || `${topic}|${(page && page.title) || ''}|${index}|${chosen}`;
-  const chosenStyle = resolveVisualStyle(style, index, svgSeed, { topic, page, direction });
+  // The seed carries the page content fingerprint and the redraw variant, so
+  // a rewritten page or a manual "redraw this page" always yields a new
+  // composition while the same page stays reproducible.
+  const svgSeed = seed || `${topic}|${pageFingerprint(page)}|${index}|${chosen}|v${variant}`;
+  const chosenStyle = resolveVisualStyle(style, index, svgSeed, { topic, page, direction, theme });
   const palette = buildPalette(theme, chosenStyle);
   const svg = buildVisualSvg({ theme, motif: chosen, seed: svgSeed, style: chosenStyle, index, page, topic, direction });
   return {
@@ -1058,6 +1137,7 @@ module.exports = {
   normalizeMotif,
   normalizeVisualStyle,
   resolveVisualStyle,
+  pageFingerprint,
   selectMotif,
   motifLabel,
   describeMotifGuides,

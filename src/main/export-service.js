@@ -71,9 +71,9 @@ function resolveExportImages(images) {
   return resolved;
 }
 
-function buildExportPayload({ content, themeId, customPrimary, customTheme, topic, images, language } = {}) {
+function buildExportPayload({ content, themeId, customPrimary, customTheme, themeMode = 'light', topic, images, language } = {}) {
   const imageIndexes = Object.keys(images || {}).map(Number).filter(Number.isFinite);
-  const model = buildPreviewModel({ content, themeId, customPrimary, customTheme, topic, imageIndexes, language });
+  const model = buildPreviewModel({ content, themeId, customPrimary, customTheme, themeMode, topic, imageIndexes, language });
   if (!model.slides.length) throw new Error('大纲为空，无法导出');
   return { model, images: resolveExportImages(images) };
 }

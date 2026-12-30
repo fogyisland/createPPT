@@ -71,8 +71,8 @@ describe('outline plan normalisation', () => {
     );
     expect(content.title).toBe('城市更新');
     expect(content.outline.map((p) => p.page)).toEqual([1, 2, 3]);
-    expect(content.outline[0].title).toBe('封面');
-    expect(content.outline[1].title).toBe('目录');
+    expect(content.outline[0].title).toBe('城市更新');
+    expect(content.outline[1].title).toBe('');
     expect(repairs).toContain('AI 返回 3 页，与请求的 5 页不一致');
   });
 
