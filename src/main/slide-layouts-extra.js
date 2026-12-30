@@ -6,6 +6,7 @@ const {
   pad2, addRect, addEllipse, addBadge, addFooter, addHeader, newSlide, fitFontSize
 } = require('./slide-kit');
 const { themeLabels, formatLabel } = require('./deck-labels');
+const { detectChartKind } = require('./slide-content');
 
 function cardLine(theme, width = 0.75) {
   return { color: theme.line, width };
@@ -97,11 +98,33 @@ function lineChartOptions(theme, box) {
   };
 }
 
+function areaChartOptions(theme, box) {
+  return {
+    ...box,
+    ...baseChartOptions(theme),
+    lineSize: 2.5,
+    lineSmooth: false,
+    // The filled area under the curve.
+    chartColorsOpacity: 35,
+    showValue: true,
+    dataLabelPosition: 't',
+    dataLabelColor: theme.ink,
+    dataLabelFontFace: (theme && theme.font) || FONT,
+    dataLabelFontSize: 10.5,
+    dataLabelFontBold: true,
+    dataLabelFormatCode: 'General'
+  };
+}
+
 function drawChartCard(slide, pptx, theme, series, top, kind = 'bar') {
   const box = drawChartFrame(slide, pptx, theme, series, top);
   const labels = themeLabels(theme);
-  const chartType = kind === 'line' ? pptx.ChartType.line : pptx.ChartType.bar;
-  const options = kind === 'line' ? lineChartOptions(theme, box) : barChartOptions(theme, box);
+  const chartType = kind === 'area'
+    ? pptx.ChartType.area
+    : (kind === 'line' ? pptx.ChartType.line : pptx.ChartType.bar);
+  const options = kind === 'area'
+    ? areaChartOptions(theme, box)
+    : (kind === 'line' ? lineChartOptions(theme, box) : barChartOptions(theme, box));
   slide.addChart(chartType, [{
     name: series.unit || labels.chartDefaultUnit,
     labels: series.labels,
@@ -162,7 +185,7 @@ function drawInsightPanel(slide, pptx, theme, series, top) {
 function renderChart(pptx, theme, page, series, ctx) {
   const slide = newSlide(pptx, theme);
   const top = addHeader(slide, pptx, theme, { title: page.title, eyebrow: ctx.eyebrow, summary: page.summary });
-  drawChartCard(slide, pptx, theme, series, top, 'bar');
+  drawChartCard(slide, pptx, theme, series, top, detectChartKind(page.title));
   drawInsightPanel(slide, pptx, theme, series, top);
   addFooter(slide, pptx, theme, ctx);
   return slide;
@@ -171,7 +194,7 @@ function renderChart(pptx, theme, page, series, ctx) {
 function renderLineChart(pptx, theme, page, series, ctx) {
   const slide = newSlide(pptx, theme);
   const top = addHeader(slide, pptx, theme, { title: page.title, eyebrow: ctx.eyebrow, summary: page.summary });
-  drawChartCard(slide, pptx, theme, series, top, 'line');
+  drawChartCard(slide, pptx, theme, series, top, detectChartKind(page.title));
   drawInsightPanel(slide, pptx, theme, series, top);
   addFooter(slide, pptx, theme, ctx);
   return slide;
@@ -215,10 +238,10 @@ function drawShareRow(slide, pptx, theme, row, { x, y, w }) {
   });
 }
 
-function drawPieCard(slide, pptx, theme, series, top) {
+function drawPieCard(slide, pptx, theme, series, top, kind = 'pie') {
   const box = drawChartFrame(slide, pptx, theme, series, top);
   const palette = piePalette(theme);
-  slide.addChart(pptx.ChartType.pie, [{
+  slide.addChart(kind === 'doughnut' ? pptx.ChartType.doughnut : pptx.ChartType.pie, [{
     name: series.unit || themeLabels(theme).chartDefaultUnit,
     labels: series.labels,
     values: series.values
@@ -230,6 +253,8 @@ function drawPieCard(slide, pptx, theme, series, top) {
     showValue: false,
     showPercent: false,
     showLeaderLines: false,
+    // A ring keeps the hole empty, a pie fills it.
+    holeSize: kind === 'doughnut' ? 58 : undefined,
     dataBorder: { pt: 1.5, color: theme.surface },
     chartArea: { fill: { color: theme.surface }, roundedCorners: false },
     plotArea: { fill: { color: theme.surface } }
@@ -265,7 +290,7 @@ function drawSharePanel(slide, pptx, theme, series, top) {
 function renderPieChart(pptx, theme, page, series, ctx) {
   const slide = newSlide(pptx, theme);
   const top = addHeader(slide, pptx, theme, { title: page.title, eyebrow: ctx.eyebrow, summary: page.summary });
-  drawPieCard(slide, pptx, theme, series, top);
+  drawPieCard(slide, pptx, theme, series, top, detectChartKind(page.title));
   drawSharePanel(slide, pptx, theme, series, top);
   addFooter(slide, pptx, theme, ctx);
   return slide;

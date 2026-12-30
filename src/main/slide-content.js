@@ -12,6 +12,10 @@ const COMPARE_TITLE_RE = /对比|比较|差异|优劣|优缺点|\bvs\.?\b/i;
 const FUNNEL_TITLE_RE = /漏斗|转化|funnel|金字塔|pyramid|阶梯/i;
 const PIE_TITLE_RE = /占比|比例|构成|分布|份额|结构|share|mix|composition|distribution/i;
 const LINE_TITLE_RE = /趋势|走势|变化|曲线|增长|trend|growth|trajectory|evolution|over time/i;
+// A ring instead of a pie, and a filled area instead of a bare line: both are
+// the same data, only the chart type differs.
+const DOUGHNUT_TITLE_RE = /环形|环图|甜甜圈|doughnut|donut|ring/i;
+const AREA_TITLE_RE = /面积|area|填充|fill(ed)?\s*area/i;
 const TIMELINE_PREFIX_RE = /^(?:\d{4}\s*年?(?:\s*(?:Q[1-4]|[一二三四1-4]季度|上半年|下半年))?|\d{4}\s*[-/.]\s*\d{1,2}(?:\s*月)?|Q[1-4]|[一二三四1-4]季度|\d{1,2}\s*月(?:份)?|第[一二三四五六七八九十\d]+(?:季度|期)|初期|早期|中期|后期|近期|未来|短期|长期)$/i;
 const LAYER_HINT_RE = /架构|分层|层级|体系|技术栈|stack|layer|architecture/i;
 const LAYER_SUFFIX_RE = /(?:层|layer)$/i;
@@ -109,10 +113,13 @@ function parseChartSeries(items) {
 
 // Chooses the chart variant from the page title once a numeric series exists:
 // "占比/构成" titles get a pie, "趋势/增长" titles get a line, everything else
-// keeps the horizontal bar chart.
+// keeps the horizontal bar chart. The ring and the filled area are the same
+// data with another chart type.
 function detectChartKind(title) {
   const text = String(title || '');
+  if (DOUGHNUT_TITLE_RE.test(text)) return 'doughnut';
   if (PIE_TITLE_RE.test(text)) return 'pie';
+  if (AREA_TITLE_RE.test(text)) return 'area';
   if (LINE_TITLE_RE.test(text)) return 'line';
   return 'bar';
 }

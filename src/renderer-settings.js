@@ -12,11 +12,19 @@ function currentDensity() {
   const value = densitySelect?.value || 'standard';
   return value === 'concise' || value === 'text-heavy' ? value : 'standard';
 }
+
+// The slide transition written into the PPTX after it was generated.
+function currentTransition() {
+  return transitionSelect?.value || 'morph';
+}
 const generatedImages = {};
 // Per-page illustration metadata: { motif, provider: 'local'|'cloud', key }.
 // `key` fingerprints the page copy + theme at generation time so the UI can
 // flag "stale" art after edits or theme switches without extra hashing.
 const generatedImageMeta = {};
+// The vector counterpart of each local illustration. The raster stays the
+// fallback for WPS and old PowerPoint, the SVG is what the PPTX embeds.
+const generatedImageSvgs = {};
 // File name of the illustration once it has been written to the draft folder.
 // The draft document references the pictures by name instead of embedding
 // megabytes of base64 on every autosave. The source data URL is kept next to

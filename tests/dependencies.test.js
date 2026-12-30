@@ -95,11 +95,15 @@ describe('declared dependencies', () => {
   });
 
   it('keeps the zip writer dependency declared', () => {
-    // pptx-morph.js rewrites the PPTX after PptxGenJS wrote it, on every
-    // export. If jszip is only a transitive dependency it disappears with a
-    // package manager change and every PPT export fails.
+    // PptxGenJS writes the PPTX and the transitions are injected afterwards,
+    // so one of the main-process modules needs a zip writer. If jszip were
+    // only a transitive dependency it would disappear with a package manager
+    // change and every PPT export would fail.
     expect(manifest.dependencies).toHaveProperty('jszip');
-    const morph = fs.readFileSync(path.join(root, 'src', 'main', 'pptx-morph.js'), 'utf8');
-    expect(morph).toMatch(/require\(['"]jszip['"]\)/);
+    const mainDir = path.join(root, 'src', 'main');
+    const writers = fs.readdirSync(mainDir)
+      .filter((name) => name.endsWith('.js'))
+      .filter((name) => /require\(['"]jszip['"]\)/.test(fs.readFileSync(path.join(mainDir, name), 'utf8')));
+    expect(writers.length).toBeGreaterThan(0);
   });
 });

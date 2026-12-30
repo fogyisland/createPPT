@@ -68,6 +68,7 @@ async function generateFinalPPT() {
       diagramStyle: currentDiagramStyle(),
       language: currentLanguage(),
       images: generatedImages,
+      imageSvgs: generatedImageSvgs,
       topic: topicInput.value.trim()
     });
 

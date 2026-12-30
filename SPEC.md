@@ -60,6 +60,7 @@
 ## 6. 版式系统
 
 `selectContentLayout` 判定顺序：`section → stats → chart / line / pie / funnel（parseChartSeries 命中；标题含漏斗 / 转化 / 金字塔 / 阶梯且数值单调走 funnel，否则含趋势 / 走势 / 变化 / 增长画折线 line，含占比 / 比例 / 构成 / 分布 / 份额画饼图 pie，其余条形 chart）→ table → steps → timeline_horizontal → layer_stack → bento_asymmetric → compare → image（有配图且为普通文案页）→ statement → cards → bullets`。
+图表类型由标题决定（`detectChartKind`）：`环形/环图/doughnut` → 环形图，`占比/构成/分布` → 饼图，`面积/area` → 面积图，`趋势/走势/增长` → 折线，其余 → 条形。环形与面积只是同数据的另一种图表类型，版式名不变（饼图版式 / 折线版式），因此预览与导出共用同一套判定，类型在主进程解析后随描述符下发。
 语义版式（时间线 / 分层架构 / 非对称 Bento / 漏斗金字塔）渲染位于 `slide-layouts-semantic.js`，解析函数 `parseTimeline / parseLayerStack / parseBento / parseFunnel` 位于 `slide-content.js`；封面按标题哈希确定性选取 `split / bleed / band` 三种变体（有封面配图强制 `split`），`image` 无 `summary` 时使用 `bleed` 满出血 + 半透明大序号。
 `slide-preview.js` 的 `contentDescriptor` 与 `slide-layouts.js` / `slide-layouts-extra.js` / `slide-layouts-semantic.js` 的渲染必须同步扩展；`preview-render.js` 只负责把描述符画成 16:9 HTML，不重复版式判断。版式文案通过 `theme.labels`（`deck-labels.js`）按内容语言取词，`preview-render.js` 仅保留中文兜底常量。
 
@@ -119,6 +120,17 @@
 - **PDF / PNG**：`export-service.js` + `src/export.{html,css}` + `src/export-render.js`，隐藏窗口加载预览渲染器，与屏幕预览共用 `buildPreviewModel`
   - PNG：按 `文件名-01.png` 起逐页输出到所选目录
   - PDF：页面 13.333×7.5 英寸，`printBackground`，无页边距
+
+### 9.1 PPTX 后处理（OOXML）
+
+`pptx-ooxml.js` 在 PptxGenJS 写完之后直接改写 OOXML，处理两件 PptxGenJS 不支持的事：
+
+| 能力 | 实现 |
+|---|---|
+| **页面切换** | 14 种：morph / fade / push / wipe / cut / dissolve / split / zoom / circle / diamond / plus / wedge / newsflash / none。写入 `<p:transition>`（按 ECMA-376 的 `cSld → clrMapOvr → transition → timing → extLst` 顺序插入）；morph 是微软扩展，用 `mc:AlternateContent` 包裹，旧版 PowerPoint 与 WPS 自动降级为淡入淡出。第 1 页不带切换 |
+| **矢量插画** | 本地插画引擎产出的是 SVG，但 PptxGenJS 只能嵌位图。栅格（JPEG）保留为 WPS / 旧版 PowerPoint 的兜底，SVG 以 `<asvg:svgBlip>` 扩展挂到同一个 `<a:blip>` 上 —— 与 PowerPoint 自身存放 SVG 图片的方式一致；媒体文件按**内容哈希**配对（栅格与矢量是同一张图） |
+
+设置项 `slideTransition`（默认 `morph`）在创建页选择。
 
 ## 10. 设置项
 

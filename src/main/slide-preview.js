@@ -9,6 +9,7 @@ const {
   normalizeItems,
   parseMetric,
   parseChartSeries,
+  detectChartKind,
   parseTable,
   parseSteps,
   parseCompare,
@@ -85,10 +86,16 @@ function contentDescriptor(page, index, items, hasImage, sectionOrdinal, labels,
       diagramSvg: result ? diagramToSvg(result, theme, { style: diagramStyle }) : ''
     };
   }
-  if (layout === 'stats') return { ...descriptor, metrics: items.map(parseMetric) };
   if (layout === 'chart' || layout === 'line' || layout === 'pie') {
-    return { ...descriptor, series: parseChartSeries(items) };
+    return {
+      ...descriptor,
+      // The chart type is resolved once in the main process, so the preview
+      // never has to repeat the title heuristics.
+      chartKind: detectChartKind(safePage.title),
+      series: parseChartSeries(items)
+    };
   }
+  if (layout === 'stats') return { ...descriptor, metrics: items.map(parseMetric) };
   if (layout === 'table') return { ...descriptor, table: parseTable(items) };
   if (layout === 'steps') return { ...descriptor, steps: parseSteps(items) };
   if (layout === 'compare') return { ...descriptor, panels: parseCompare(safePage, items, labels) };

@@ -64,6 +64,7 @@ const templateDesc = document.getElementById('templateDesc');
 const templatePptxBtn = document.getElementById('templatePptxBtn');
 const languageSelect = document.getElementById('languageSelect');
 const densitySelect = document.getElementById('densitySelect');
+const transitionSelect = document.getElementById('transitionSelect');
 
 // Settings elements
 const apiEndpointInput = document.getElementById('apiEndpoint');

@@ -101,6 +101,9 @@ async function renderVisual({ theme, page, index = 0, motif, previousMotif, prev
   const jpeg = await captureHtml(built.html);
   return {
     dataUrl: `data:image/jpeg;base64,${jpeg.toString('base64')}`,
+    // The scene is vector artwork to begin with, so the PPTX can embed the
+    // SVG itself and stay sharp on any projector.
+    svgDataUrl: `data:image/svg+xml;base64,${Buffer.from(built.svg, 'utf8').toString('base64')}`,
     motif: built.motif,
     style: built.style
   };

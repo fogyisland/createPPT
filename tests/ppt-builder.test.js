@@ -107,12 +107,13 @@ function srcRectOf(slideXml) {
   return match ? match.slice(1).map(Number) : null;
 }
 
-async function runBuild(images, fileName) {
+async function runBuild(images, fileName, extra = {}) {
   const output = path.join(tempDir, fileName);
   const result = await buildPPT({
     content: sampleContent,
     themeId: 'corporate',
-    images,
+    images: images.images || images,
+    ...extra,
     topic: 'AI 测试',
     saveDialog: async () => output,
     sendProgress: () => {}
@@ -150,6 +151,24 @@ describe('ppt-builder buildPPT', () => {
     const baselineEntries = fs.readFileSync(baseline.output).toString('latin1');
     expect(zipEntries).toContain('ppt/media/image');
     expect(baselineEntries).not.toContain('ppt/media/image');
+  });
+
+  it('embeds the vector illustration next to the raster fallback', async () => {
+    const raster = `data:image/jpeg;base64,${Buffer.from('fake-jpeg-bytes').toString('base64')}`;
+    const vector = `data:image/svg+xml;base64,${Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1200"><rect width="10" height="10"/></svg>', 'utf8').toString('base64')}`;
+
+    const { result, output } = await runBuild(
+      { 2: raster },
+      'vector.pptx',
+      { imageSvgs: { 2: vector } }
+    );
+
+    expect(result.success).toBe(true);
+    const entries = fs.readFileSync(output).toString('latin1');
+    expect(entries).toContain('ppt/media/image');
+    expect(entries).toContain('.svg');
+    const slideXml = readZipEntry(fs.readFileSync(output), 'ppt/slides/slide3.xml');
+    expect(slideXml).toContain('svgBlip');
   });
 
   it('still builds the deck and reports a warning when an image cannot be loaded', async () => {

@@ -7,7 +7,7 @@ const { getImageDimensions, getDataUriDimensions } = require('./image-meta');
 const { buildTocEntries, buildFallbackNotes, isClosingTitle, isTocPage } = require('./slide-content');
 const { getDeckLabels } = require('./deck-labels');
 const { auditOutline } = require('./slide-qa');
-const { applyMorphToPptxBuffer } = require('./pptx-morph');
+const { applyTransitionsToPptxBuffer, normalizeTransition, applyVectorImagesToPptxBuffer } = require('./pptx-ooxml');
 const { preloadMermaidDiagrams } = require('./mermaid-adapter');
 const { preloadInfographics, getCachedInfographicSvg } = require('./infographic-adapter');
 const { renderCustomSvg } = require('./visual-renderer');
@@ -131,8 +131,20 @@ async function loadImagesByPage(outline, images, startIndex, warnings) {
   return loaded;
 }
 
+// The raster and the vector of the same picture are paired per page, so the
+// OOXML pass can find the media file by its content.
+function buildVectorImageMap(images, imageSvgs) {
+  const map = {};
+  for (const [index, svg] of Object.entries(imageSvgs || {})) {
+    const raster = images && images[index];
+    if (!raster || !svg) continue;
+    map[raster] = svg;
+  }
+  return map;
+}
+
 async function buildPPT({
-  content, themeId, customPrimary, customTheme, themeMode = 'light', images, topic, language, diagramStyle = 'clean', morph = true, density, saveDialog, sendProgress
+  content, themeId, customPrimary, customTheme, themeMode = 'light', images, imageSvgs, topic, language, diagramStyle = 'clean', morph = true, density, transition, saveDialog, sendProgress
 }) {
   const warnings = [];
   const outline = Array.isArray(content && content.outline) ? content.outline : [];
@@ -256,7 +268,18 @@ async function buildPPT({
     return { success: false, canceled: true, error: '用户取消保存' };
   }
   const rawBuffer = await pptx.write({ outputType: 'nodebuffer' });
-  const finalBuffer = await applyMorphToPptxBuffer(rawBuffer, { enabled: morph !== false });
+  // The slide transition is written into the OOXML after PptxGenJS is done.
+  const transitionKind = normalizeTransition(transition === undefined ? 'morph' : transition);
+  let finalBuffer = await applyTransitionsToPptxBuffer(rawBuffer, {
+    kind: morph === false ? 'none' : transitionKind,
+    speed: 'med',
+    option: 'byObject'
+  });
+  // The local illustrations are vector artwork; the raster stays as the
+  // fallback and the SVG is embedded next to it.
+  if (imageSvgs && Object.keys(imageSvgs).length) {
+    finalBuffer = await applyVectorImagesToPptxBuffer(finalBuffer, buildVectorImageMap(images, imageSvgs));
+  }
   await fs.promises.writeFile(filePath, finalBuffer);
   sendProgress(100, 'PPT 生成完成');
   return { success: true, output: filePath, warnings };

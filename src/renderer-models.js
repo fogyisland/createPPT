@@ -34,6 +34,9 @@ async function loadSettings() {
         ? settings.contentDensity
         : 'standard';
     }
+    if (transitionSelect) {
+      transitionSelect.value = settings.slideTransition || 'morph';
+    }
     savedTemplateId = typeof settings.templateId === 'string' ? settings.templateId : '';
     applyImageConfigMode(settings.imageConfigMode === 'independent' ? 'independent' : 'shared');
     applyImageProvider(settings.imageProvider === 'cloud' ? 'cloud' : 'local');
@@ -491,6 +494,11 @@ languageSelect?.addEventListener('change', () => {
 densitySelect?.addEventListener('change', () => {
   window.electronAPI.saveSettings({ contentDensity: currentDensity() })
     .catch((err) => logWarn('保存内容密度失败:', err.message || err));
+});
+
+transitionSelect?.addEventListener('change', () => {
+  window.electronAPI.saveSettings({ slideTransition: currentTransition() })
+    .catch((err) => logWarn('保存页面切换失败:', err.message || err));
 });
 
 async function requestThemeRecommendation({ silent = false } = {}) {

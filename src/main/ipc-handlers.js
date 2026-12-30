@@ -628,6 +628,7 @@ function register(getMainWindow) {
         themeMode: params.themeMode || settings.get('themeMode') || 'light',
         diagramStyle: params.diagramStyle || settings.get('diagramStyle') || 'clean',
         density: settings.get('contentDensity'),
+        transition: settings.get('slideTransition'),
         language: params.language || settings.get('outputLanguage'),
         sendProgress: (percent, text) => event.sender.send('ppt-progress', { percent, text }),
         saveDialog: async (defaultName) => {

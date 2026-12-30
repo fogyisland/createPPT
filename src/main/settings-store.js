@@ -25,6 +25,7 @@ const defaultSettings = {
   diagramStyle: 'clean',
   contentDirection: 'auto',
   contentDensity: 'standard',
+  slideTransition: 'morph',
   outputLanguage: 'auto',
   templateId: ''
 };
@@ -64,6 +65,10 @@ const SETTINGS_RULES = {
     values: ['auto', 'executive', 'review', 'training', 'pitch', 'launch', 'academic', 'proposal', 'marketing']
   },
   contentDensity: { type: 'enum', values: ['concise', 'standard', 'text-heavy'] },
+  slideTransition: {
+    type: 'enum',
+    values: ['none', 'fade', 'push', 'wipe', 'cut', 'dissolve', 'split', 'zoom', 'circle', 'diamond', 'plus', 'wedge', 'newsflash', 'morph']
+  },
   outputLanguage: { type: 'enum', values: ['auto', 'zh', 'en'] },
   templateId: { type: 'string', maxLength: 60 }
 };

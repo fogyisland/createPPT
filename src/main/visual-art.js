@@ -355,6 +355,9 @@ function buildVisualHtml({ theme, page, index = 0, motif, seed, style, topic = '
   return {
     motif: chosen,
     style: chosenStyle,
+    // The bare scene, for the PPTX to embed as a vector image. It carries the
+    // canvas size so it can be used as a standalone <img> source.
+    svg: svg.replace('width="100%" height="100%"', `width="${CANVAS_W}" height="${CANVAS_H}"`),
     html: `<!DOCTYPE html>
 <html lang="zh-CN"><head><meta charset="utf-8"><style>
 html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:${hex(palette.deepA)};}

@@ -314,6 +314,13 @@ async function generateLocalImageForPage(pageData, index, progress, previousMoti
     });
     if (result?.success && result.dataUrl) {
       generatedImages[index] = result.dataUrl;
+      // The local engine draws vector artwork; the PPTX embeds the SVG next
+      // to the raster so it stays sharp on any projector.
+      if (result.svgDataUrl) {
+        generatedImageSvgs[index] = result.svgDataUrl;
+      } else {
+        delete generatedImageSvgs[index];
+      }
       generatedImageMeta[index] = {
         motif: result.motif || '',
         style: result.style || '',

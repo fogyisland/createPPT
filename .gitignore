@@ -3,11 +3,14 @@ node_modules/
 
 # Build output
 dist/
+# Alternate build output directories (a second builder run uses a suffix)
+dist-*/
 *.exe
 *.dmg
 *.AppImage
 *.deb
 *.rpm
+*.asar
 
 # Generated deploy bundle (python scripts/copy-to-up.py)
 Up/

@@ -35,8 +35,10 @@ function selectContentLayout(page, items, hasImage, diagramSpec) {
   if (parseChartSeries(items)) {
     if (parseFunnel(page, items)) return 'funnel';
     const kind = detectChartKind(page.title);
-    if (kind === 'pie') return 'pie';
-    if (kind === 'line') return 'line';
+    // The ring is a pie variant and the filled area is a line variant: they
+    // share the layout, only the chart type differs.
+    if (kind === 'pie' || kind === 'doughnut') return 'pie';
+    if (kind === 'line' || kind === 'area') return 'line';
     return 'chart';
   }
   if (parseTable(items)) return 'table';

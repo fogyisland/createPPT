@@ -143,6 +143,29 @@
 
               <div class="field-group">
                 <div class="label-row">
+                  <label class="form-label" for="transitionSelect">页面切换</label>
+                </div>
+                <select id="transitionSelect" class="form-select">
+                  <option value="morph">Morph（对象渐变，Office 365 生效）</option>
+                  <option value="fade">淡入淡出</option>
+                  <option value="push">推进</option>
+                  <option value="wipe">擦除</option>
+                  <option value="dissolve">溶解</option>
+                  <option value="split">拆分</option>
+                  <option value="zoom">缩放</option>
+                  <option value="circle">圆形</option>
+                  <option value="diamond">菱形</option>
+                  <option value="plus">十字</option>
+                  <option value="wedge">楔形</option>
+                  <option value="cut">切入</option>
+                  <option value="newsflash">快速闪烁</option>
+                  <option value="none">无切换</option>
+                </select>
+                <p class="form-text mb-0">写入 PPTX 的切换效果。Morph 需要 Office 365 / PowerPoint 2019+，旧版与 WPS 自动降级为淡入淡出。</p>
+              </div>
+
+              <div class="field-group">
+                <div class="label-row">
                   <span class="form-label">配色主题</span>
                   <span class="theme-label-actions">
                     <button id="recommendThemeBtn" class="btn-link-inline" type="button" title="由 AI 根据主题与大纲推荐配色">AI 推荐</button>

@@ -76,6 +76,17 @@ describe('chart series parsing', () => {
     expect(detectChartKind('市场洞察')).toBe('bar');
     expect(detectChartKind('')).toBe('bar');
   });
+
+  it('picks the ring and the filled area from the page title', () => {
+    expect(detectChartKind('渠道占比环形图')).toBe('doughnut');
+    expect(detectChartKind('用户留存 donut')).toBe('doughnut');
+    expect(detectChartKind('增长趋势面积图')).toBe('area');
+    expect(detectChartKind('revenue trend area')).toBe('area');
+    // A ring wins over a pie, a pie over an area, an area over a line.
+    expect(detectChartKind('占比趋势环形面积')).toBe('doughnut');
+    expect(detectChartKind('占比趋势')).toBe('pie');
+    expect(detectChartKind('增长趋势')).toBe('line');
+  });
 });
 
 describe('table parsing', () => {

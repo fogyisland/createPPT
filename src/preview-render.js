@@ -334,7 +334,10 @@
     const chartCard = `<div class="sp-chart-card sp-pie-card" style="background:${hex(t.surface)};border-color:${hex(t.line)}">` +
       `<div class="sp-chart-unit" style="color:${hex(t.muted)}">${esc(fmt(L.chartUnit, { unit: s.unit || L.chartDefaultUnit }))}</div>` +
       `<div class="sp-pie-donut" style="background:${pieGradient(colors, s.values)}">` +
-      `<span class="sp-pie-hole" style="background:${hex(t.surface)}"></span></div></div>`;
+      // Only the ring has a hole; a pie is solid, which is what the exported
+      // chart draws too.
+      (d.chartKind === 'doughnut' ? `<span class="sp-pie-hole" style="background:${hex(t.surface)}"></span>` : '') +
+      `</div></div>`;
     const panel = `<div class="sp-pie-panel" style="background:${hex(t.surfaceAlt)};border-color:${hex(t.line)}">` +
       `<div class="sp-pie-panel-title" style="color:${hex(t.primaryText)}">${esc(L.pieShareLabel)}</div>${legend}</div>`;
     return lightShell(t, d, `<div class="sp-chart-grid">${chartCard}${panel}</div>`);
@@ -367,7 +370,12 @@
     const xLabels = s.labels.map((label, i) =>
       `<text x="${xAt(i).toFixed(1)}" y="${H - 14}" text-anchor="middle" font-size="12" fill="${hex(t.muted)}">${esc(label)}</text>`).join('');
     const svg = `<svg class="sp-line-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(d.title || '')}">` +
-      `${grid}<polyline points="${points}" fill="none" stroke="${hex(t.primary)}" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"></polyline>` +
+      `${grid}` +
+      // The area variant fills the area under the curve.
+      (d.chartKind === 'area'
+        ? `<polygon points="${left},${(top + plotH).toFixed(1)} ${points} ${(W - right).toFixed(1)},${(top + plotH).toFixed(1)}" fill="${hex(t.primary)}" fill-opacity="0.28"></polygon>`
+        : '') +
+      `<polyline points="${points}" fill="none" stroke="${hex(t.primary)}" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"></polyline>` +
       `${dots}${xLabels}</svg>`;
     const chartCard = `<div class="sp-chart-card sp-line-card" style="background:${hex(t.surface)};border-color:${hex(t.line)}">` +
       `<div class="sp-chart-unit" style="color:${hex(t.muted)}">${esc(fmt(L.chartUnit, { unit: s.unit || L.chartDefaultUnit }))}</div>${svg}</div>`;
