@@ -786,7 +786,9 @@ function describeDiagramKinds() {
     versus: '双侧对比（恰好 2 个，可带 children 数组列要点）',
     grid: '多维能力网格（4-6 个）',
     mermaid: '复杂流程/时序/状态/类/ER图（传 {"kind":"mermaid","code":"flowchart LR\\nA-->B"}）',
-    infographic: '复杂信息图/词云/3D阶梯/有向图（传 {"kind":"infographic","syntax":"infographic chart-wordcloud\\ndata\\n..."}）'
+    // The template catalogue lives in its own module: it is long, and it is
+    // verified against the installed @antv/infographic by a test.
+    infographic: '复杂信息图（传 {"kind":"infographic","syntax":"infographic <模板 id>\\ndata\\n..."}，模板与数据键见信息图一节）'
   };
   return KIND_IDS.map((id) => `- ${id}：${hints[id]}`).join('\n');
 }

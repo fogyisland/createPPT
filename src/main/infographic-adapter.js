@@ -2,6 +2,7 @@
 // declarative infographic DSL strings to SVG in Node without a browser,
 // strips remote font stylesheets so offline/airgapped runs never stall, and
 // injects the active deck palette + light/dark/sketch theme settings.
+const { log } = require('./log');
 const MAX_CACHE = 48;
 const cache = globalThis.__createPptInfographicCache || (globalThis.__createPptInfographicCache = new Map());
 
@@ -74,7 +75,13 @@ async function preloadInfographics(content, theme, diagramStyle = 'clean') {
     const dsl = (diag && diag.kind === 'infographic' && (diag.syntax || diag.code || diag.dsl))
       || (page && page.infographic);
     if (dsl && !getCachedInfographicSvg(dsl, theme, diagramStyle)) {
-      tasks.push(renderInfographicSvg(dsl, theme, diagramStyle).catch(() => ''));
+      // A template the package cannot draw (or a malformed DSL) falls back to
+      // the plain layout, but the reason has to be visible: the model was
+      // told this template exists, so a silent blank would be a silent lie.
+      tasks.push(renderInfographicSvg(dsl, theme, diagramStyle).catch((err) => {
+        log.warn('信息图渲染失败，该页退回普通版式:', err.message || err);
+        return '';
+      }));
     }
   }
   if (tasks.length) await Promise.all(tasks);

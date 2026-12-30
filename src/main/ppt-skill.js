@@ -4,6 +4,7 @@
 // "Cover -> TOC -> Chapter" template.
 const { describeMotifGuides } = require('./visual-art');
 const { describeDiagramKinds } = require('./diagram-engine');
+const { describeInfographicTemplates } = require('./infographic-catalog');
 
 const CORE_THEORY_SKILL = [
   '【演示文稿理论框架】开头—主体—结尾，结论先行、以上统下、逻辑递进、首尾呼应；每页仅1个论点，标题即结论。',
@@ -105,7 +106,7 @@ function compactMotifList() {
 }
 
 function compactDiagramList() {
-  return `当页面表达循环、生态、象限、交集、组织拆解、阶段演进、金字塔或支柱关系时，可附带可选字段 "diagram":{"kind":"类型","nodes":[{"title":"短标题","body":"简述"}]}，类型可选：\n${describeDiagramKinds()}`;
+  return `当页面表达循环、生态、象限、交集、组织拆解、阶段演进、金字塔或支柱关系时，可附带可选字段 "diagram":{"kind":"类型","nodes":[{"title":"短标题","body":"简述"}]}，类型可选：\n${describeDiagramKinds()}\n\n${describeInfographicTemplates()}`;
 }
 
 function buildChapterRule(pages) {

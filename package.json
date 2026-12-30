@@ -27,6 +27,7 @@
     "@antv/infographic": "^0.2.20",
     "@excalidraw/mermaid-to-excalidraw": "^3.6.0",
     "electron-updater": "^6.8.11",
+    "jszip": "^3.10.1",
     "linkedom": "^0.18.15",
     "pptxgenjs": "^4.0.1",
     "roughjs": "^4.6.6"

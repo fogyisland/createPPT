@@ -32,7 +32,7 @@
 
 ## 2. 本地接缝地图（从代码里测绘，已逐条实测）
 
-### 2.1 P0 缺陷：`jszip` 是幽灵依赖
+### 2.1 P0 缺陷：`jszip` 是幽灵依赖 —— **已修复**
 
 `src/main/pptx-morph.js:6` 有 `require('jszip')`，但 **jszip 不在 `package.json` 的 dependencies 里**：
 
@@ -54,10 +54,13 @@ const finalBuffer = await applyMorphToPptxBuffer(rawBuffer, { enabled: morph !==
 讽刺的是项目自己的 `src/main/zip-reader.js:1-3` 写着 *"so no third-party archive dependency is required"*（用 Node 内置 zlib 自己实现 ZIP 读取）—— 读时坚持不用第三方压缩库，写时却悄悄依赖了一个。
 
 **修法（二选一）**
-- A：`package.json` 显式声明 `jszip`（1 行，最稳）
+- A：`package.json` 显式声明 `jszip`（1 行，最稳）→ **已采用**：`jszip` 升为显式依赖（`^3.10.1`，MIT，0.88 MB，本来就在安装包里，体积不变）
 - B：把 `zip-reader.js` 补成读写一体的 `zip-archive.js`（~120 行，与"零第三方归档依赖"原则一致）
 
-这条 OOXML 后处理链路是后续所有 PPTX 深度能力的地基，**建议先修**。
+另加 `tests/dependencies.test.js` 持续守护：扫描主进程所有裸 `require()`，断言每个都对应**已声明**的依赖
+（子路径导入按包名前缀归一），并单独断言 `jszip` 在 `dependencies` 里。已验证：临时移除 `jszip` 声明后该测试失败并给出明确信息。
+
+这条 OOXML 后处理链路是后续所有 PPTX 深度能力的地基。
 
 ---
 
@@ -167,36 +170,49 @@ GitHub REST API（星数 / 最后提交）、对构建产物 grep Node-20+ API
 （`toSorted(` / `Object.groupBy` / `import.meta.dirname` / `Array.fromAsync` / `.with(`）、
 `require()` 实测 ESM/CJS、以及**真实代码实跑**（装到 `D:\Temp\opencode\probe*` 跑通）。
 
-### 3.1 🥇 零新增字节：`@antv/infographic` 的模板目录（本轮最高 ROI）
+### 3.1 🥇 零新增字节：`@antv/infographic` 的模板目录（本轮最高 ROI）—— **已实施**
 
 **已装、已接线**：`@antv/infographic@0.2.20` → `node_modules/@antv/infographic/esm/designs/structures/` 有 **49** 个结构文件；
 模板注册表 `.ref/Infographic/src/templates/built-in.ts` 定义 **93** 个模板 id，
 另有 **14** 个 `hierarchy-*`（`hierarchy-mindmap-*` / `hierarchy-tree` / `hierarchy-structure`）= **约 107 个模板**。
 
-| 家族 | 数量 | 示例 |
+**实施后的实测结论（比调研估计的更精确）**
+
+| 项 | 实测值 | 依据 |
 |---|---|---|
-| `sequence-*` | 44 | `sequence-funnel-simple`、`sequence-roadmap-vertical-*`、`sequence-timeline-*`、`sequence-ascending-stairs-*` |
-| `list-*` | 25 | `list-pyramid-*`、`list-waterfall-*`、`list-zigzag-*` |
-| `compare-*` | 17 | `compare-quadrant-*`、SWOT |
-| `hierarchy-*` | 14 | `hierarchy-mindmap-level-gradient-compact-card`、`hierarchy-tree` |
-| `relation-*` | 4 | `relation-dagre-flow-*`、`relation-network-*` |
-| `chart-*` | 3+ | `chart-bar/column/line-plain-text`、`chart-wordcloud` |
+| 包内模板总数 | **276** | `require('@antv/infographic').getTemplates().length` |
+| **能真正渲染的** | **143** | 逐个 `renderToString` 实跑 + 检查文字是否出现 |
+| └ `list` | 29 / 29 | 数据键 `lists` |
+| └ `sequence` | 83 / 83 | 数据键 `sequences` |
+| └ `chart` | 11 / 11 | 数据键 `values` |
+| └ `compare` | 20 / 20 | 数据键 `compares`（二分 / 左右对比需嵌套 `children`） |
+| └ `hierarchy` | **0 / 112** | SSR 循环依赖：`hierarchy_1.mindmap is not a function` |
+| └ `relation` | **0 / 18** | 布局不收敛：`SSR render timeout` |
+| └ `quadrant` | 3（**上游已废弃**） | 运行时警告，建议改用 `compare-quadrant-*` |
+| 应用原先播报的模板数 | **1**（`chart-wordcloud`） | `diagram-engine.js` 的 `infographic` 提示 |
+| 现在播报的模板数 | **21**（4 家族 × 4~6 个代表） | `infographic-catalog.js` |
+| 大纲提示词增量 | **+1225 字符**（4349 → 原约 3100） | `buildOutlinePrompt` 实测 |
 
-**问题**：`src/main/diagram-engine.js:775-792` 的 `describeDiagramKinds()` 只向模型播报了 **1 个**
-（`infographic: '复杂信息图/词云/3D阶梯/有向图…'` → 实际只有 `chart-wordcloud`）。
-模型想画漏斗 / 思维导图 / 路线图 / 四象限时，拿不到模板 id。
+**落地方式**
+- 新增 `src/main/infographic-catalog.js`：4 个家族（意图 / 数据键 / 条目字段 / 模板 id + 备注），
+  `describeInfographicTemplates()` 生成提示词块，`listTemplateIds()` 供测试与将来的选择器使用
+- `diagram-engine.js` 的 `describeDiagramKinds()` 把 `infographic` 一行改为指向信息图一节；
+  `ppt-skill.js` 的 `compactDiagramList()` 追加目录块
+- `infographic-adapter.js` 的 `preloadInfographics` 把 `.catch(() => '')` 改为**写日志**的降级
+  （CLAUDE.md §1.2 禁止静默失败：模型被告知这个模板存在，画不出来却无声无息就是撒谎）
+- 新增 `tests/infographic-catalog.test.js`：逐个渲染校验每个播报模板；
+  另有 `RUN_FULL_INFOGRAPHIC_SWEEP=1` 才跑的全量 143 模板扫描（默认跳过，避免拖慢测试套件）
 
-**集成方案（S 规模，0 MB，0 新依赖）**
-1. `describeDiagramKinds()`（`diagram-engine.js:775`）改为按**意图分组**输出模板 id 清单
-   （思维导图→`hierarchy-mindmap-*`；漏斗→`sequence-funnel-simple`；路线图→`sequence-roadmap-vertical-*`；
-   四象限→`compare-quadrant-*`；……），并附各家族真实的 `data` 块 schema
-   （schema 取自 `.ref/Infographic/__tests__/unit/ssr/examples/*.txt`）
-2. `src/main/infographic-adapter.js` 加一个 `data` 块归一器：把应用侧的 `content[]` 数组映射到模板期望的 `data`
-   —— **实测坑**：mindmap 的 schema 与直觉不同（直接传 `root`/`children` 会报 `hierarchy_1.mindmap is not a function`）
-3. 模型输出的 syntax 在 `normalizeDiagramSpec()` 里校验，非法则回落现存的 `chart-wordcloud` 示例
+**踩过的坑（写代码前必读）**
+1. **文字不在 SVG `<text>` 里，而在 `<foreignObject><span>` 里** —— 用 `<text|<tspan` 判断"是否渲染出文字"会
+   把 90% 的正常模板误判为"空图"。正确判据是 SVG 里是否出现条目文案。
+2. **`compare` 家族的 schema 随模板而变**：SWOT / 象限用扁平 `compares`（`- label` + `desc`），
+   二分与左右对比必须给嵌套 `children`；用错 schema 那 12 个模板全部渲染失败。
+3. **`hierarchy` / `relation` 家族在 0.2.20 的 SSR 路径是坏的**，不能播报；调研报告里"约 107 个模板"
+   是按源码统计的，实际可用的只有一半不到。
 
-**风险**：LOW。纯提示词 + 适配器改动。唯一风险是模型吐出非法 DSL → 用校验 + 回落兜住。
-**这个应该排在所有事情之前。**
+**风险**：LOW。纯提示词 + 适配器改动，0 MB 增量。
+**这个应该排在所有事情之前。** → **已完成**
 
 ---
 
@@ -440,9 +456,9 @@ RST 那部分可选 —— 简化的「论点-证据-结论」清单能拿到 80
 
 | 排名 | 动作 | 规模 | 新依赖 | 安装包增量 | 备注 |
 |---|---|---|---|---|---|
-| **P0** | 修 `jszip` 幽灵依赖（§2.1） | 极小 | 0 | 0 | 所有 OOXML 能力的地基 |
-| **P1** | 放开 `@antv/infographic` 全部 ~107 个模板（§3.1） | S | 0 | 0 | **本轮最高 ROI** |
-| **P2** | 内容密度旋钮 `verbosity`/`tone` + 每页字数预算（§3.6） | S | 0 | 0 | 每行代码的用户可见回报最高 |
+| **P0** | 修 `jszip` 幽灵依赖（§2.1） | 极小 | 0 | 0 | ✅ **已完成**（显式声明 + `tests/dependencies.test.js` 守护） |
+| **P1** | 放开 `@antv/infographic` 全部 ~107 个模板（§3.1） | S | 0 | 0 | ✅ **已完成**（实测可用 143 个，播报 21 个代表模板） |
+| **P2** | 内容密度旋钮 `verbosity`/`tone` + 每页字数预算（§3.6） | S | 0 | 0 | **最高用户可见 ROI**，本应用目前完全没有密度控制 |
 | **P3** | 真实文本度量（§2.3）：先试**零依赖**的离屏 Chromium `measureText`，不够再上 `fontkit`（§3.2） | M | 0~1 MB | 0~1 MB | 中文溢出是首要投诉 |
 | **P4** | Markdown 导入通路（§3.5） | S | `markdown-it` 2 MB | +2 MB | "粘贴我的 deck" |
 | **P5** | 叙事评审回路（§3.7，只移植提示词） | M | 0 | 0 | deck 级论证质量 |
@@ -477,14 +493,15 @@ RST 那部分可选 —— 简化的「论点-证据-结论」清单能拿到 80
 
 ## 7. 待验证事项（下一轮的第一批实验）
 
-1. **矢量进 PPTX 的实证**：同一页插画 → JPEG 版 vs SVG 版 → 比较 `pptx` 体积、PowerPoint 渲染、WPS 渲染；
-   先解决 `image-meta.js` 的 SVG 尺寸阻塞点
-2. **`@antv/infographic` 模板的数据 schema**：从 `.ref/Infographic/__tests__/unit/ssr/examples/*.txt`
-   提取各家族的 `data` 块结构，确认 mindmap / funnel / roadmap / quadrant 的真实字段名
+1. ~~**矢量进 PPTX 的实证**~~ → 见 §2.2，已定位阻塞点（`image-meta.js` 的 SVG 尺寸）与 WPS 兜底方案，待做
+2. ~~**`@antv/infographic` 模板的数据 schema**~~ → **已完成**（§3.1）：4 个家族的数据键与条目字段已实测确认，
+   并发现 3 个"坑"（文字在 foreignObject、compare 家族 schema 随模板而变、hierarchy/relation 在 0.2.20 不可用）
 3. **离屏 Chromium `measureText` 能否替代 `charWidthEm`**：与 `fontkit` 的 `msyh.ttc` 度量对比精度与耗时
 4. **Yoga 迁移单个版式族**：挑 `cards`（条目数 2~6，最能体现 Flexbox 价值）端到端迁移并与当前渲染 A/B
 5. **视觉模型可用性**：确认用户可配置的 chat 端点（MiniMax 等）是否支持 `image_url` 多模态输入
-6. **`jszip` 修法选择**：显式声明依赖 vs 自写 `zip-archive.js`（读写一体）
+6. ~~**`jszip` 修法选择**~~ → **已选**：显式声明依赖（并已加守护测试）
+7. **内容密度旋钮的落点**：本应用没有 `verbosity` 概念，需在 `ai-service.buildOutlinePrompt` 注入，
+   并在设置页加一个下拉；同时 `outline-schema.js` 需要每页字数预算（对照 `slide-qa.js` 的字符数阈值）
 
 ---
 

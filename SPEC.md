@@ -75,6 +75,15 @@
 | --- | --- | --- |
 | 本地生图（默认） | `visual-art.js` + `visual-renderer.js` | 14 个母题（由页面内容 / PPT 主题自动选择）→ 隐藏 BrowserWindow `capturePage` → JPEG q92；离线、无密钥；画布固定 1000×1200（5:6） |
 | 云端 AI 生图 | `ai-service.js` `generateImage` | 仅向 `images/generations` 发请求；共享 / 独立配置；图像模型必填；401 / 403 / 400 / 422 立即中止整批；提示词要求主体完全居中并留安全区 |
+| 语义图示 | `diagram-engine.js` | 12 种图示母题（循环 / 辐射 / 四象限 / 维恩 / 树 / 阶梯 / 金字塔 / 支柱 / 之字 / 对比 / 网格 / 折线），由页面标题与要点语义判定；与 16:9 预览共用同一套形状表 |
+| Mermaid 图 | `mermaid-adapter.js` | `pele` 在进程内解析为中性形状表，不调用外部服务 |
+| AntV 信息图 | `infographic-catalog.js` + `infographic-adapter.js` | 大纲可带 `diagram.kind = "infographic"` 与一段 DSL（`infographic <模板 id>` + `data` 块）；**21 个实测可渲染模板**按 4 个家族分组播报给模型（`sequence` / `list` / `chart` / `compare`），各家族的数据键与条目字段随模板一起给出；渲染失败退回普通版式并写日志 |
+
+**信息图模板目录**：`@antv/infographic@0.2.20` 共 276 个模板，但只有 **143 个**在当前版本能真正渲染出来 ——
+`hierarchy` 家族的 SSR 路径有循环依赖（`mindmap is not a function`），`relation` 家族的布局在 SSR 下不收敛（超时），
+`quadrant-*` 三个已被上游标记废弃。因此只向模型播报 `list`（29）/ `sequence`（83）/ `chart`（11）/ `compare`（20）四个家族的代表模板；
+`compare` 家族的二分与左右对比变体需要嵌套 `children`，其余用扁平条目。
+清单由 `tests/infographic-catalog.test.js` 逐个渲染校验，升级依赖后用 `RUN_FULL_INFOGRAPHIC_SWEEP=1` 复核全量。
 
 **统一画幅（5:6）**：本地画布、云端成图与所有插画框使用同一比例（`visual-art.CANVAS_ASPECT = 1000/1200`）。封面右栏、图文分栏、破框满出血栏与预览图窗一律为 5:6（PPTX 4.6875 × 5.625 in，预览宽 46.875%），因此 `cover` 裁切不再切掉画面；云端返回的其它比例（如 2:3）会先在 `image-localizer.cropRectToAspect` 居中裁切到 5:6 再入库，保证预览与导出完全一致。
 
@@ -149,12 +158,16 @@
 外部项目选型、集成接缝与已知依赖风险记录在 `docs/INTEGRATION.md`：新增第三方依赖前先读该文件的
 「Node 18 裁决表」与「硬约束」两节，确认 Node 18（Electron 28）可用、许可宽松、不破坏离线出图与安装包体积。
 
-### 14.1 已记录的依赖风险
+### 14.1 依赖声明约束
 
-- `src/main/pptx-morph.js` 使用 `jszip`，但 jszip **未声明**在 `package.json` 的 `dependencies` 里，
-  仅作为 pptxgenjs 的传递依赖被提升到顶层。`ppt-builder.js` 每次导出都会调用它，
-  换包管理器或调整依赖树即会 `MODULE_NOT_FOUND` 导致全部 PPT 导出失败。
-  修法见 `docs/INTEGRATION.md` §2.1。
+主进程里的裸 `require()` 必须对应 `package.json` 中**已声明**的依赖。
+只靠 npm 提升才用得到的传递依赖是幽灵依赖：换包管理器（pnpm 严格 node_modules、yarn PnP）
+或依赖树调整即会 `MODULE_NOT_FOUND`，且报错与根因毫无关联。
+
+`src/main/pptx-morph.js` 曾在未声明 jszip 的情况下 `require('jszip')`，而它每次 PPT 导出都会被调用；
+现已显式声明，并由 `tests/dependencies.test.js` 持续守护。
+
+新增第三方依赖前先读 `docs/INTEGRATION.md` 的「Node 18 裁决表」与「硬约束」两节。
 
 ## 15. 测试与质量门禁
 
