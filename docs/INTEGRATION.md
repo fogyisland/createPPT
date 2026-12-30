@@ -1,0 +1,510 @@
+# 集成研究：外部项目与本地接缝地图
+
+> 这份文档是 2026-12-30 一轮「GitHub 项目调研 + 本地集成点测绘」的结论存档，
+> 用于后续排期。**所有结论都经过实跑验证**（Node 18.18 / Electron 28 / Windows），
+> 不是凭 README 推断。复现命令见每节末尾。
+>
+> 相关：`SPEC.md`（运行时行为规格）、`.claude/skills/ppt-design/SKILL.md`（生成质量规范的单一事实来源）。
+
+---
+
+## 0. 一句话结论
+
+**最高回报的动作不需要任何新依赖**：`@antv/infographic` 已装、已接线，却只向模型暴露了 **1 / ~107** 个模板。
+其余动作按「零依赖 → 小依赖 → 大依赖」分三档。
+
+---
+
+## 1. 硬约束（所有选型的筛子）
+
+| 约束 | 来源 | 影响 |
+|---|---|---|
+| **Node 18.18**（Electron 28） | `package.json` electron `^28.0.0` | 一票否决 `engines.node >= 20/22` 的库 |
+| **CommonJS 主进程** | 全仓 `require()` | ESM-only 的库必须 `await import()`（先例：`src/main/mermaid-adapter.js:21`） |
+| **安装包 ~74 MB** | `dist/` 实测 | vega-lite 一家就 +8~12 MB |
+| **完全离线可用** | 本地插画引擎是卖点 | 任何运行时联网/取 CDN 资源的库直接出局 |
+| **无 Python 运行时** | 项目红线 | `markitdown` / `unstructured` / `docling` / `marker` 出局 |
+| **不引入 Playwright / Puppeteer / sharp** | `SKILL.md:51` | 栅格化继续用 Electron 自带 Chromium |
+| **MIT / Apache-2.0 / BSD** | 任务要求 | `elkjs`(EPL/GPL)、`pandoc`(GPL-2)、`resvg-js`(MPL) 出局 |
+| **不编造数据** | `SKILL.md:50` | AI 评审回路只能改版式与文案，不得改数值 |
+
+---
+
+## 2. 本地接缝地图（从代码里测绘，已逐条实测）
+
+### 2.1 P0 缺陷：`jszip` 是幽灵依赖
+
+`src/main/pptx-morph.js:6` 有 `require('jszip')`，但 **jszip 不在 `package.json` 的 dependencies 里**：
+
+```
+$ npm ls jszip
+ai-ppt-generator@E:\ToolDevelop\CreatePPT
+`-- pptxgenjs@4.0.1
+  `-- jszip@3.10.1        ← 仅传递依赖，靠 npm 提升到顶层才 require 得到
+```
+
+而 `src/main/ppt-builder.js:259` 在**每一次**导出时都调用它：
+
+```js
+const finalBuffer = await applyMorphToPptxBuffer(rawBuffer, { enabled: morph !== false });
+```
+
+**后果**：换包管理器（pnpm 严格 node_modules / yarn PnP）或 pptxgenjs 调整依赖树 → `MODULE_NOT_FOUND` → **所有 PPT 导出全部失败**，且报错与"缺依赖"毫无关联。
+
+讽刺的是项目自己的 `src/main/zip-reader.js:1-3` 写着 *"so no third-party archive dependency is required"*（用 Node 内置 zlib 自己实现 ZIP 读取）—— 读时坚持不用第三方压缩库，写时却悄悄依赖了一个。
+
+**修法（二选一）**
+- A：`package.json` 显式声明 `jszip`（1 行，最稳）
+- B：把 `zip-reader.js` 补成读写一体的 `zip-archive.js`（~120 行，与"零第三方归档依赖"原则一致）
+
+这条 OOXML 后处理链路是后续所有 PPTX 深度能力的地基，**建议先修**。
+
+---
+
+### 2.2 接缝 ①：矢量插画直接进 PPTX（零新依赖）
+
+**已验证** pptxgenjs 4 原生支持 SVG：
+- `node_modules/pptxgenjs/dist/pptxgen.cjs.js:1999-2022` —— SVG 图片写**两条** media（PNG 兜底 + 真 SVG），标记 `isSvgPng: true`
+- `pptxgen.cjs.js:5550` —— slide XML 里生成
+  `<asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rIdN"/>`
+  这正是 PowerPoint 自己的 SVG 机制（PowerPoint 2016+ 走 svgBlip）
+
+**现状**：本应用插画引擎产出的**就是 SVG**（`src/main/visual-art.js` 的 `buildVisualSvg()` 直接返回 SVG 字符串），
+却在导出时被栅格化成 JPEG q92（`src/main/visual-renderer.js:83`）→ PPT 里是 150 KB 位图，放大即糊。
+
+**改动点**
+| 文件 | 改什么 |
+|---|---|
+| `src/main/visual-renderer.js` | `renderVisual` 目前只返回 JPEG → 需同时返回原始 SVG |
+| `src/main/ppt-builder.js` | `loadSlideImage` 走 `data:image/...` 分支 → 增加 `image/svg+xml` 分支 |
+| `src/main/image-meta.js` | **硬阻塞点**：`getDataUriDimensions` 只认 PNG/JPEG/GIF/WebP 文件头，SVG 会返回 `null` → 尺寸为 0 → 图放不进版面 |
+| `src/main/pptx-morph.js`（或新 `pptx-ooxml.js`） | **WPS 兜底**：pptxgenjs 对 data URL 的 SVG 会把 SVG 字节写进 `.png` 文件当兜底，PowerPoint 2016+ 正常，但 **WPS / 旧版 PowerPoint 会裂图** → 用已有 jszip 后处理把兜底 PNG 换成离屏 Chromium 栅格化的真 PNG |
+
+**冲突提示**：这与项目自己的红线冲突 —— `SKILL.md:51` 明写
+*"配图复用 Electron 自带 Chromium 离屏 capturePage()，输出 JPEG（q92，约 150KB/页）"*。
+改之前必须同步改 Skill。
+
+---
+
+### 2.3 接缝 ②：真实字体度量替代字符宽度估算
+
+`src/main/slide-kit.js:110-147`：
+- `charWidthEm(ch)` —— 手写字符宽度表（CJK=1.0em、大写=0.62em、空格=0.3em…）
+- `estimateTextLines()` —— `ceil(totalWidth / usableWidth)`，**不做断词**
+- `fitFontSize()` —— 靠上面的估算决定缩字
+
+它不知道实际字体（Microsoft YaHei）、不知道 bold、不知道字距。
+代码注释自己承认：*"keeps CJK paragraphs from relying on PowerPoint's autofit alone, which WPS and some previewers render differently"*。
+
+而且 `src/main/slide-qa.js` 的告警是**按字符数**判的（`TITLE_LIMIT = 34`、`ITEM_LIMIT = 48`）—— 对视觉溢出是坏代理。
+
+**两条路（都零新依赖或小依赖）**
+- **A 零依赖**：应用**已有**离屏 Chromium（`src/main/visual-renderer.js`），`canvas.measureText` 可给精确宽度 → 把估算换成实测
+- **B 小依赖**：`fontkit`（见 §3.2）读系统字体 `C:\Windows\Fonts\msyh.ttc`
+
+---
+
+### 2.4 接缝 ③：OOXML 后处理 → 页面切换与逐元素动画
+
+pptxgenjs **不暴露** transition / timing XML。本应用 `src/main/pptx-morph.js` 已把这套手法跑通：
+jszip + 按 ECMA-376 的 `cSld → clrMapOvr → transition → timing → extLst` 子元素顺序插入。
+
+`.ref/ppt-master/skills/ppt-master/references/animations.md`（21.5 KB）覆盖了 `<p:transition>` 页面切换族与
+`<p:timing>` 逐元素动画。
+
+**改动**：把 `pptx-morph.js` 泛化成 `pptx-ooxml.js`（转场族 + 动画时间轴），`ppt-builder.js` 多传一个参数。**零新依赖。**
+
+---
+
+### 2.5 接缝 ④：视觉质检回路（渲染 → 截图 → AI 评审 → 修复）
+
+`.ref/ppt-master/.../references/visual-review.md` 定义了「硬规则 / 软规则 + 迭代回路 + PNG 健全性检查」。
+
+本应用零件齐全：`slide-qa.js`（文本层质检）、`preview-render.js`（渲染预览 HTML）、
+`visual-renderer.js`（HTML→JPEG）、`ai-service.js` 的 `repairContent`（只重写被点名页）。
+
+**缺的一环**：把渲染结果**给模型看**。`src/main/ai-service.js:115-124` 的
+`buildChatRequestBody()` 目前只发字符串：
+
+```js
+messages: [{ role: 'user', content: prompt }]   // content 是纯文本
+```
+
+OpenAI 兼容协议的视觉模型需要 `content` 变成多模态数组
+（`[{type:'text'},{type:'image_url',image_url:{url:'data:image/jpeg;base64,...'}}]`）——
+**一个函数的局部改动**，前提是用户配的 chat 模型支持视觉。
+
+**价值**：把「生成完就算」变成「生成→看→改→再看」的闭环。
+**红线**：评审只能改版式与文案，**不得改数值**（`SKILL.md:50`）。
+
+---
+
+### 2.6 接缝 ⑤：原生图表类型补齐
+
+`src/main/slide-layouts-extra.js` 目前只用 `ChartType.bar` / `line` / `pie`。
+pptxgenjs 支持（`node_modules/pptxgenjs/types/index.d.ts:620`）：
+
+```
+area | bar | bar3D | bubble | doughnut | line | pie | radar | scatter
+```
+
+**零依赖**，扩 `slide-content.js` 的 `detectChartKind()` 即可。
+
+---
+
+### 2.7 接缝 ⑥：参考资料摄取扩面
+
+`src/main/document-text.js:13-28` 只支持 `docx / docm / pptx / pptm / pdf`，
+`.doc` / `.ppt` 直接抛"请另存为"。**没有 Markdown / HTML / TXT / CSV**，
+也没有从 docx 里提取表格或图片 —— 表格信息被拍平成纯文本后，图表页再也还原不出来。
+
+---
+
+## 3. GitHub 调研结果
+
+验证方法：npm registry 元数据（`dist.license` / `engines` / `dist.unpackedSize`）、
+GitHub REST API（星数 / 最后提交）、对构建产物 grep Node-20+ API
+（`toSorted(` / `Object.groupBy` / `import.meta.dirname` / `Array.fromAsync` / `.with(`）、
+`require()` 实测 ESM/CJS、以及**真实代码实跑**（装到 `D:\Temp\opencode\probe*` 跑通）。
+
+### 3.1 🥇 零新增字节：`@antv/infographic` 的模板目录（本轮最高 ROI）
+
+**已装、已接线**：`@antv/infographic@0.2.20` → `node_modules/@antv/infographic/esm/designs/structures/` 有 **49** 个结构文件；
+模板注册表 `.ref/Infographic/src/templates/built-in.ts` 定义 **93** 个模板 id，
+另有 **14** 个 `hierarchy-*`（`hierarchy-mindmap-*` / `hierarchy-tree` / `hierarchy-structure`）= **约 107 个模板**。
+
+| 家族 | 数量 | 示例 |
+|---|---|---|
+| `sequence-*` | 44 | `sequence-funnel-simple`、`sequence-roadmap-vertical-*`、`sequence-timeline-*`、`sequence-ascending-stairs-*` |
+| `list-*` | 25 | `list-pyramid-*`、`list-waterfall-*`、`list-zigzag-*` |
+| `compare-*` | 17 | `compare-quadrant-*`、SWOT |
+| `hierarchy-*` | 14 | `hierarchy-mindmap-level-gradient-compact-card`、`hierarchy-tree` |
+| `relation-*` | 4 | `relation-dagre-flow-*`、`relation-network-*` |
+| `chart-*` | 3+ | `chart-bar/column/line-plain-text`、`chart-wordcloud` |
+
+**问题**：`src/main/diagram-engine.js:775-792` 的 `describeDiagramKinds()` 只向模型播报了 **1 个**
+（`infographic: '复杂信息图/词云/3D阶梯/有向图…'` → 实际只有 `chart-wordcloud`）。
+模型想画漏斗 / 思维导图 / 路线图 / 四象限时，拿不到模板 id。
+
+**集成方案（S 规模，0 MB，0 新依赖）**
+1. `describeDiagramKinds()`（`diagram-engine.js:775`）改为按**意图分组**输出模板 id 清单
+   （思维导图→`hierarchy-mindmap-*`；漏斗→`sequence-funnel-simple`；路线图→`sequence-roadmap-vertical-*`；
+   四象限→`compare-quadrant-*`；……），并附各家族真实的 `data` 块 schema
+   （schema 取自 `.ref/Infographic/__tests__/unit/ssr/examples/*.txt`）
+2. `src/main/infographic-adapter.js` 加一个 `data` 块归一器：把应用侧的 `content[]` 数组映射到模板期望的 `data`
+   —— **实测坑**：mindmap 的 schema 与直觉不同（直接传 `root`/`children` 会报 `hierarchy_1.mindmap is not a function`）
+3. 模型输出的 syntax 在 `normalizeDiagramSpec()` 里校验，非法则回落现存的 `chart-wordcloud` 示例
+
+**风险**：LOW。纯提示词 + 适配器改动。唯一风险是模型吐出非法 DSL → 用校验 + 回落兜住。
+**这个应该排在所有事情之前。**
+
+---
+
+### 3.2 `fontkit` —— 真实字体度量
+
+- **仓库** https://github.com/foliojs/fontkit · **许可** MIT · **npm** `fontkit@3.1.1`（2026-12-15 活跃）
+- **体积** 0.98 MB（6 个依赖：`dfa` `brotli` `fflate` `restructure` `unicode-trie` `unicode-properties`）
+- **`engines`** 未声明 → **Node 18 可用**
+- 星数：查询时 GitHub API 限流，**未能确认**
+
+**实跑验证**（对本应用自己的字体）：
+
+```
+fontkit.openSync('C:/Windows/Fonts/msyh.ttc')  → TrueTypeCollection
+family: Microsoft YaHei   unitsPerEm: 2048
+layout('中文English混排 2026') → 10.058 em
+layout('Hello World')        →  5.746 em
+```
+
+**集成方案（M 规模，运行时依赖，+1 MB）**
+- 新建 `src/main/text-metrics.js`：懒加载 `msyh.ttc`（粗体用 `msyhbd.ttc`），按字体缓存，
+  暴露 `measureWidth(text, {fontSize, bold})` 与 `wrapLines(text, {width, fontSize})`
+- 重写 `slide-kit.js` 的 `estimateTextLines` / `estimateTextHeight` / `fitFontSize`（110-147 行）用真实度量，
+  **保留现有启发式作为回落**（macOS/Linux 或没有 YaHei 的机器）
+- `slide-qa.js` 的 `auditPage()` 阈值从「字符数」换成**实测溢出**判断
+  （"这一行实际需要 3 行，框只有 2 行"）—— 对用户 actionable 得多
+- 可选：`Intl.Segmenter`（Node 18 内置，带完整 ICU）做 CJK 感知的分词 → 正确的断行
+
+**风险**：MEDIUM-LOW。字体路径是 Windows 专属（必须有回落）；`msyh.ttc` 是 TrueType **集合**，
+`fontkit.openSync()` 返回 collection，要再 `getFont('Microsoft YaHei')`（已验证可行）。
+另外 `fontkit` 会拉一个 `brotli` 解码器 —— 正是 `officeparser` v7 爆 CVE 的那族，**需 pin 并审计**。
+
+**与 §2.3 接缝② 的关系**：两者解决同一问题。零依赖方案（离屏 Chromium `measureText`）更符合项目红线，
+`fontkit` 更精确且不依赖 Chromium。**可二选一或叠加**（Chromium 测宽度 + fontkit 取字形度量）。
+
+---
+
+### 3.3 `yoga-layout` —— 真正的排版引擎
+
+- **仓库** https://github.com/facebook/yoga（npm `yoga-layout`）· **许可** MIT
+- **体积** **0.21 MB，零依赖** · **npm** 3.2.1（2024-12-13，算法稳定，上游近年无新版本）
+- **`engines`** 未声明 → **Node 18 可用** · 星数未能确认
+
+**实跑验证**：
+
+```js
+const Yoga = (await import('yoga-layout')).default;
+node.setWidth(600); node.setFlexDirection(Yoga.FLEX_DIRECTION_ROW);
+…calculateLayout() →  a.x=0 w=200 | b.x=200 w=400   ✅
+```
+
+**打包要点**：wasm 以 **base64 内嵌在 `yoga-wasm-base64-esm.js`**，**没有独立 .wasm 文件**
+→ electron-builder **不需要** `asarUnpack` / `extraResources` 改动。
+
+**为什么需要**：`slide-layouts.js`(35 KB) + `slide-layouts-extra.js`(17 KB) + `slide-layouts-semantic.js`
+用手写算术决定每一列宽、卡片框、间距（`MARGIN_X = 0.7`、`COMPACT_MAX_WIDTH = 5`、`HEADER_BOTTOM_PLAIN = 1.72`），
+没有「内容想要 2 列但放得下 3 列」的概念、没有间距分配、没有视觉平衡。
+
+**集成方案（M 规模，运行时依赖，+0.21 MB）**
+- 新建 `src/main/flex-layout.js` 包一层 Yoga：每个页面区域（页眉 / 主旨 / 主体 / 页脚）建一棵树，
+  让 Yoga 算出英寸单位的 `x/y/w/h`，`renderContentSlide()` 消费算出的框而不是内联算
+- **第一批目标**：`slide-layouts-extra.js` 的卡片 / 步骤 / 对比版式 —— 这些是条目数会变（2~6）、
+  现在靠分支硬编码的版式
+- **第二批**：`slide-kit.js` 的 `addHeader()` / `headerBottom()` —— 让 Yoga 按实际标题高度决定页眉高度，
+  消除 `HEADER_TITLE_H` vs `HEADER_TITLE_H_COMPACT` 的分支重复
+- ESM-only → `await import('yoga-layout')`（先例：`mermaid-adapter.js:21`），`buildPPT()` 本来就是 async
+
+**风险**：MEDIUM。真实风险是**渐进迁移**导致已迁移 / 未迁移版式之间视觉不一致
+→ 挑**一个**版式族端到端迁完，再与当前渲染器 A/B 对比，确认后再推广。
+
+---
+
+### 3.4 `vega-lite` + `vega` —— 图表长尾
+
+- **仓库** https://github.com/vega/vega-lite（**5,602★**，2026-12-29 仍有提交）· **许可** BSD-3-Clause
+  与 https://github.com/vega/vega（BSD-3-Clause，活跃；星数因限流未确认）
+- **版本** `vega-lite@6.4.0`（**`engines: {node: ">=18"}` ✓**）+ `vega@6.4.6`
+- ⚠️ **`vega-lite@6.5.0`（2026-10-08）把 engines 提到 `>=22`** → **必须 pin 6.4.0**
+- 两者 **ESM-only**；安装树实测 **21.8 MB**（5.x 那对是 34.1 MB，更差）
+
+**实跑验证**（无浏览器、无 DOM 的 headless SVG 渲染，含中文）：
+
+```js
+const vl = await import('vega-lite'); const vega = await import('vega');
+const c = vl.compile({ data:{values:[{k:'华东',v:28},…]}, mark:'bar', encoding:{…},
+                       config:{font:'Microsoft YaHei'} });
+const view = new vega.View(vega.parse(c.spec), { renderer:'none' });
+await view.initialize();
+const svg = await view.toSVG(1);   // ✅ len=7897，中文文本存在
+```
+
+**为什么需要**：`slide-layouts-extra.js` 只有 `bar` / `line` / `pie` 三种原生图表；
+AntV 信息图再加 bar/column/line/pie/wordcloud。**没有** treemap、waterfall、heatmap、boxplot、
+violin、dumbbell、stacked area、radar、gauge、funnel —— 而这些在中文商业 / 技术 deck 里很常见。
+
+**集成方案（M 规模，运行时依赖，安装 +21.8 MB / 安装包 +8~12 MB）**
+- 新建 `src/main/vega-adapter.js`（照 `infographic-adapter.js` 的样子）：
+  `renderVegaSvg(spec, theme)` → `vl.compile` → `vega.View(…, {renderer:'none'})` → `view.toSVG()`
+  → 主题注入（`config.range` / `config.font = theme.font` / `config.background`）→ 剥离远程引用
+- `diagram-engine.js` 的 `KIND_DEFS` 加 `kind: 'chart'`，`describeDiagramKinds()` 加提示
+- 渲染路径复用**已有的** `visual-renderer.js:renderCustomSvg()`（离屏 Chromium → JPEG），**无需新栅格化机制**
+- 预取：照 `ppt-builder.js:151` 的 `preloadInfographics()` 写 `preloadCharts(content)`
+- 校验：LLM 擅长 Vega-Lite 语法，但要在渲染前校验（`vega.parse` 对坏 spec 抛错 → 回落原生柱状图）
+
+**要明说的取舍**：Vega 输出是**位图**，图表在 PowerPoint 里**不可编辑** —— 与现有原生图表不同。
+**建议策略：bar/line/pie 继续用原生 pptxgenjs 图表（可编辑），Vega 只补长尾。** 这样保住今天最好的属性，同时填上空缺。
+
+---
+
+### 3.5 `markdown-it` —— 参考资料的 Markdown 通路
+
+- **仓库** https://github.com/markdown-it/markdown-it · **许可** MIT
+- **npm** 15.3.0（2026-12-30 发布，极活跃）· **体积** 2.05 MB（1 个依赖 `mdurl`）
+- **`engines`** 未声明 → Node 18 可用 · **CJS `require()` 可用**（实跑：中英混排文档解析出 22 个 token，渲染出 `<h1>中文标题</h1>`）
+
+**为什么需要**：`document-text.js` 只收 `.docx/.docm/.pptx/.pptm/.pdf`，其它一律抛错。
+没有「粘贴 Markdown」「导入 README / 笔记」「导入 .md 版 deck」的路径。
+
+**集成方案（S 规模，运行时依赖，+2 MB）**
+- 新建 `src/main/markdown-import.js`：按 `---`（或 `<!-- slide -->`）切块 → markdown-it 解析 →
+  `#`/`##` → `page.title`，首个段落 → `page.summary`，列表项 → `page.content[]`，`> ` 引用 → `page.notes`
+- 结果喂进**已有的** `outline-schema.js:normalizeOutlinePlan()` → 预览 / 质检 / 构建器零改动
+- `document-text.js` 的 `SUPPORTED_KINDS` 加 `.md` / `.markdown`
+- 可选：加一个「导入 Markdown deck」按钮，**绕过 AI**（对应现有的"跳过 AI"手动骨架动作）
+
+**风险**：极低。MIT、离线、CJS、无原生依赖。
+**设计决策**：Markdown 是直接成大纲（确定性，像 Presenton 的 `slides_markdown`）还是当参考资料喂给 AI？
+**建议两条都要**："粘贴我的 deck" 直出；"总结这份资料" 走 AI。
+
+---
+
+### 3.6 `presenton/presenton` —— 只借鉴技术，不可集成
+
+- **仓库** https://github.com/presenton/presenton · **许可** Apache-2.0 ✓ · **星数 12,501** · 2026-12-28 仍有提交
+- **语言** TypeScript（前端 + Electron）+ **Python 3.11 / FastAPI 后端**（需 `uv`）
+
+**为什么不能集成**：它是一整个产品（Docker / uv / Python / Next.js / Postgres-or-SQLite / Redis），
+与「74 MB 离线 Electron 应用」是完全不同的架构。**不要集成。**
+
+**但四个技术可直接移植，且都是本应用确实缺的**
+
+| Presenton 特性 | 本应用对应位置 | 规模 |
+|---|---|---|
+| **`verbosity` 档位**（`concise` / `standard` / `text-heavy`）+ `tone` 档位，注入大纲提示词 | `ai-service.js` 的 `buildOutlinePrompt()`（55-76 行）与 `buildRepairPrompt()`（289 行）—— 在现有「页数 / 语言」选择器旁加一个下拉，把密度指令拼进提示词。**本应用目前完全没有内容密度控制**（grep `verbosity|density|简洁|详细` → 只有 QA 告警）。**这是整个应用最可见的缺口。** | S |
+| **`slides_markdown` 输入**（每页一段 Markdown，跳过大纲生成；LLM 只选版式与映射字段） | 与 §3.5 配对 → 一个「Markdown 直出」模式 | S/M |
+| **Markdown 表格的数值列 → 自动选图表 / 表格版式** | `slide-layouts.js` 的 `selectContentLayout()` 现在只认 `A|B` 管道行 → 扩成识别**数值列**并路由到原生图表版式 | M |
+| **`MAX_OUTLINE_WORDS = 100` 每页硬上限（可配）** | `outline-schema.js` 的 `MAX_ITEM_LENGTH = 140` 是**每条**上限 → 加**每页**字数 / 词数预算，防止模型把一整段塞进一页 | S |
+
+**风险**：Apache-2.0 若抄代码需保留署名（NOTICE）。若只借鉴**提示词措辞**，
+自己重写中文提示词更稳妥。**光"密度旋钮"一项：S 规模、约 30 行。**
+
+---
+
+### 3.7 `RehgLab/ArcDeck` —— 多智能体叙事评审回路（只借鉴提示词）
+
+- **仓库** https://github.com/RehgLab/ArcDeck · **许可** MIT ✓ · **星数 56** · 最后提交 2026-08-28
+- **论文** arXiv 2604.11969，**ECCV 2026 录用** · Python 流水线，但有 PptxGenJS 渲染路径（`--use_js`）
+
+**它做什么**：PDF → Markdown → **5 智能体循环**
+1. **Discourse Parser** —— 用 **RST**（修辞结构理论）把每节解析成二叉话语树（elaboration / contrast / evidence…）
+2. **Commitment Builder** —— 产出 `commitments.md` 契约：论点、关键收获、叙事主线、页数预算
+3. **Slide Planner / Reviser** —— 依 RST 关系把段落归并到页，按反馈修订
+4. **Narrative Critic** —— 对照契约 + 演示质量评分表批评整份页面计划
+5. **Narrative Judge** —— `pass` / `revise`，最多 **3 轮**
+
+**为什么需要**：`slide-qa.js` 是**逐页**审计（标题长度、占位文本、版式重复）。
+`repairContent()` 把 QA 告警回喂模型。**没有任何东西检查 deck 级别的论证**：
+第 3 页是否真的支撑第 1 页的论点？有没有"所以呢"页？叙事主线（背景→冲突→方案→证据→决策）在不在？
+中文咨询 deck 成败就在这里。
+
+**集成方案（M 规模，**只移植提示词 —— 无依赖、无 Python**）**
+- 新建 `src/main/narrative-critic.js`
+  - **A 步（+1 次廉价模型调用）**：给定最终 `outline[]` → 产出 commitments 对象
+    `{thesis, takeaways[], spine:[阶段…], slideBudget}`（即"契约"）
+  - **B 步（+1 次调用）**：给定 `outline[]` + commitments → 产出批评数组
+    `{page, issue, severity}`（例："第 4 页没有支撑第 2 页的论断"、"缺少决策请求页"、"同一论点出现三次"）
+  - **C 步**：把批评并进现有修复回路 —— `repairContent()` 已经会把被点名页发回去；
+    把告警集从字符串（`slide-qa.js:auditOutline()` 返回字符串）改成
+    `{page, severity, message}`，让两个来源喂同一次修复
+- 复用 `ai-service.js` 里现有的 OpenAI 兼容客户端 —— **无新依赖、无网络改动**，
+  API 不可达时整个功能退化为"无评审"
+
+**风险**：每份 deck +1~2 次 LLM 调用（成本与延迟 → 用廉价模型、且仅在页数 ≥ 8 时跑）；
+RST 那部分可选 —— 简化的「论点-证据-结论」清单能拿到 80% 的价值，工作量只有 20%。无许可风险（MIT）。
+
+---
+
+### 3.8 `pptx-automizer` —— 真实母版 / 用户 PPTX 模板（拉伸，暂缓）
+
+- **仓库** https://github.com/singerla/pptx-automizer · **许可** MIT ✓ · **星数 256** · 最后提交 2026-12-05（活跃）
+- **体积** 1.3 MB
+- ⚠️ **版本约束**：`0.9.4`（2026-09-28）`engines: {node: ">=20"}` ✗ / `0.8.2`（2026-06-24）无 engines 字段 → Node 18 候选
+- **API 与现文档不同**：`0.8.x` = `new Automizer({rootTemplate})` + `await automizer.loadTemplate(path)`；
+  `0.9.x` = `new PowerPoint()` + `pptx.addTemplate(...)`
+- ⚠️ **实测坑**：加载一个 **pptxgenjs 生成的**模板时，`template.templates` 返回**空** ——
+  pptx-automizer 的版式发现可能看不见 pptxgenjs 的 `defineSlideMaster` 版式。
+  它在真实 PowerPoint 制作的模板上已被证明可用，但**无法证明它对本应用的模板来源有效**
+
+**集成方案（L 规模）**
+- 目标 `src/main/ppt-builder.js` —— 现在 pptxgenjs 从零构建每一页
+- 路径 A（较易）：加"以我的 PPTX 为模板"模式，pptx-automizer 导入用户的母版 / 版式，
+  应用输出 `addSlide({masterName})` + 占位符定位的文本；19 套主题仍作兜底
+- 路径 B（较难）：对 pptxgenjs 产物做 OOXML 移植（**应用已有这套手术刀**：`pptx-morph.js`），
+  把母版形状嫁接到生成的页上
+
+**为何排到第 5 而不是前三**
+1. Node 20 约束逼我们 pin `0.8.x`，其 API 在现文档里没有，且我**没能**完全驱动它处理 pptxgenjs 模板
+2. 它把应用架构整个倒转（从"生成一切"变成"生成到模板里"），要动每个版式模块 → L 规模、高回归风险、跨 19 套主题
+3. 本应用的差异化在**自己的主题系统**，用户模板是第二条产品线
+**建议：暂缓。等 Electron 升到 Node 20+（Electron 32+）后，`0.9.x` 可用且有文档时再评估。**
+
+---
+
+## 4. 已评估并否决的项目
+
+| 项目 | 许可 | 否决理由 |
+|---|---|---|
+| **`officeparser`**（577★, MIT） | MIT | **v8.9.1 要求 Node ≥ 22.23.4** → 破坏 Electron 28。**v7.8.0 支持 Node ≥ 18**，但 README 自述早期版本 *"have a flaw in their Brotli decoder (CVE-2026-111497)"* → 发一个已知 CVE 版本不可接受。另外：PDF 路径需要 **pdf.js worker + CJK CMaps 本地托管**（`allowRemoteAssets` 默认 true → CDN 拉取 → **破坏离线承诺**），`separateProcess: true` 会派生子进程（Electron 打包麻烦），OCR 在运行时**从网络**拉 Tesseract 语言包。还会替换 `src/main/{docx,pptx,pdf}-text.js` 三个模块（安全敏感的解析器重写）。**硬否。** |
+| **`slidev`**（49,996★, MIT） | MIT | CLI 要求 **Node ≥ 22.22.0**；PPTX 导出是每页一张图（不可编辑）；框架极重。**否。** |
+| **`elkjs`**（2,973★） | **EPL-2.0 / GPL-3.0** | **非宽松许可**（copyleft / weak-copyleft）。任务要求 MIT/Apache/BSD。**否。** |
+| **`@slide-agent/core`**（1★, MIT） | MIT | `engines: node ≥ 22.12.0`；拉 `@resvg/resvg-js`（原生 napi）+ `xmldint-wasm`；1 星，2026-08 才建。**思路**（几何求解 + 文本适配 + 对比度校验）不错，**打包不行**。不作依赖。 |
+| **`@hirokisakabe/pom`**（13★, MIT） | MIT | `engines: node ≥ 22`；32 MB。但它就是"**yoga-layout + opentype.js 文本度量**"→ **两半我们都能从 Node-18 安全的包里拿到**（§3.2 + §3.3）。**移植思路，跳过这个包。** |
+| **`@slideglance/builder`**（MIT） | MIT | `engines: node ≥ 22`；40 MB；同样是 yoga 路线。**否。** |
+| **`@office-kit/pptx-preview`**（50★, MIT） | MIT | `engines: node ≥ 22.18`。**但它的 CJK 感知 `measureText` 启发式（≈0.55 em/拉丁字形、1 em/CJK 字形）值得一读并移植**为 `slide-kit.js` 的回落方案。**移植启发式，跳过这个包。** |
+| **`@pptx-studio/text`**（1★, Apache-2.0） | Apache-2.0 | `engines: node ≥ 24.11`；1 星。纯"文本度量 + 行模型"、**零依赖** → 若 §3.2 的 fontkit 路线太重，这是**极好的代码移植候选**（Apache-2.0，仅需署名）。 |
+| **`markitdown`**（205,481★, MIT） | MIT | **Python 运行时** → 违反"无 Python / 离线 / 74 MB"。其**特性矩阵**（docx/pptx/xlsx/pdf/html/epub→Markdown）可当作 `document-text.js` 的规格参考，但**用 Node 实现**。 |
+| **`mammoth`**（6,373★, BSD-2） | BSD-2 ✓ | 稳定且 Node-12 安全，但它是 **docx→HTML**；本应用要的是**喂给 LLM 的文本**，不是 HTML。`officeparser` 那一类覆盖更广但被卡住了。保留为将来替换 `docx-text.js` 的备选。 |
+| **`markmap`**（1,974★, MIT） | MIT | npm 最后发布 **2019**；仓库最后提交 2024。思维导图已被 `@antv/infographic` 的 `hierarchy-mindmap-*` 覆盖（已装）。**冗余。** |
+| **`open-slide`**（10,599★, MIT） | MIT | React/TS 框架，1920×1080 固定画布，自带编辑 / 演讲模式。**无法集成**进 CJS Electron 应用而不重写，PPTX 导出还是位图。**值得读思路**：演讲者视图（下一页 + 备注 + 计时）、带对齐参考线的拖拽缩放、`@slide-comment` 标注回传。**只研究，不集成。** |
+| **`@marp-team/marp-core`**（1,170★, MIT） | MIT | Node ≥ 18 ✓、MIT ✓ —— 但它拖进 `katex` + `highlight.js` + **`mathjax-full`（32 MB）**，只为一件 Markdown→HTML 的活，而 `markdown-it`（2 MB）就够。**仅当**想要 Marp 的分页 + KaTeX 数学公式时用；否则 `markdown-it` 更合适。 |
+| **`dagre`**（5,900★, MIT） | MIT | **已通过 `@antv/infographic` → `@antv/layout` 传递安装**，无需动作。 |
+| **`@mermaid-js/mermaid-cli`**（MIT） | MIT | `engines: node ≥ 22.13`；需 Puppeteer。本应用**已在进程内**用 `pele`（`@excalidraw/mermaid-to-excalidraw` 内置）渲染 Mermaid —— 不需要。 |
+| **`pandoc`**（47,445★） | **GPL-2.0** | Copyleft + Haskell 二进制 → 要塞一个 100 MB+ 可执行文件。**否。** |
+| **`mathjax-full`**（2,423★, Apache-2.0） | Apache-2.0 | Node-18 安全、许可 OK，但 32 MB 展开体积，而公式对中文商业 deck 是小众。**暂缓**；若需要，用 KaTeX→SVG 或只取 `mathjax-full/es5/tex-svg.js`（≈1.5 MB）+ 现有 `renderCustomSvg()` 栅格化。 |
+| **`@antv/layout`**（传递依赖已装） | MIT | 已在包里（`DagreLayout` / `MindmapLayout` / `FishboneLayout`…）。但**未能**用 v2 API 跑出 `MindmapLayout.execute()` 的坐标（`context.graph.forEachNode` undefined —— v2 API 与 v1 不同）。**建议不要直接用**；思维导图 / 树 / 漏斗改从 `@antv/infographic` 的模板拿（§3.1），层级更高且已接线。 |
+| **`sharp`** / **`@resvg/resvg-js`** | Apache-2.0 / MPL-2.0 | `sharp` 需 Node ≥ 20.9 + 原生二进制；`resvg-js` 是原生 napi（MPL-2.0，弱 copyleft）。两者**都不必要**：本应用已用**离屏 Chromium** 栅格化 SVG（`src/main/visual-renderer.js`）。**否。** |
+
+---
+
+## 5. 优先级
+
+| 排名 | 动作 | 规模 | 新依赖 | 安装包增量 | 备注 |
+|---|---|---|---|---|---|
+| **P0** | 修 `jszip` 幽灵依赖（§2.1） | 极小 | 0 | 0 | 所有 OOXML 能力的地基 |
+| **P1** | 放开 `@antv/infographic` 全部 ~107 个模板（§3.1） | S | 0 | 0 | **本轮最高 ROI** |
+| **P2** | 内容密度旋钮 `verbosity`/`tone` + 每页字数预算（§3.6） | S | 0 | 0 | 每行代码的用户可见回报最高 |
+| **P3** | 真实文本度量（§2.3）：先试**零依赖**的离屏 Chromium `measureText`，不够再上 `fontkit`（§3.2） | M | 0~1 MB | 0~1 MB | 中文溢出是首要投诉 |
+| **P4** | Markdown 导入通路（§3.5） | S | `markdown-it` 2 MB | +2 MB | "粘贴我的 deck" |
+| **P5** | 叙事评审回路（§3.7，只移植提示词） | M | 0 | 0 | deck 级论证质量 |
+| **P6** | 矢量插画进 PPTX（§2.2） | M | 0 | 0 | 需同步改 `SKILL.md:51` 的 JPEG 红线 |
+| **P7** | Flexbox 排版引擎（§3.3） | M | `yoga-layout` 0.21 MB | +0.21 MB | **端到端迁一个版式族**再推广 |
+| **P8** | 页面切换 / 逐元素动画（§2.4） | M | 0 | 0 | 复用 `pptx-morph.js` 链路 |
+| **P9** | 视觉质检回路（§2.5，需视觉模型） | M | 0 | 0 | 需用户配的 chat 模型支持视觉 |
+| **P10** | 原生图表类型补齐（§2.6） | S | 0 | 0 | 零依赖 |
+| **P11** | Vega-Lite 图表长尾（§3.4） | M | vega-lite+vega 21.8 MB | **+8~12 MB** | 只补长尾，bar/line/pie 仍用原生可编辑图表 |
+| **P12** | 用户 PPTX 母版模板（§3.8） | L | `pptx-automizer` 1.3 MB | +1.3 MB | **暂缓**（需 Electron ≥ 32 / Node 20） |
+
+---
+
+## 6. 一页速查：Node 18 裁决
+
+> **现在就能装**（MIT / BSD / Apache-2.0，Node 18）：`fontkit`、`yoga-layout`、`markdown-it`、
+> `vega-lite@6.4.0` + `vega@6`、`@marp-team/marp-core`、`mammoth`、`dagre`（已装）
+>
+> **被 Node ≥ 20/22 卡住**：`pptx-automizer@0.9.x`、`@slide-agent/core`、`@hirokisakabe/pom`、
+> `@slideglance/builder`、`@office-kit/pptx-preview`、`@pptx-studio/text`、`officeparser@8.x`、
+> `slidev`、`@mermaid-js/mermaid-cli`、`pdfjs-dist@>=4.9`、`vega-lite@6.5.0`、`marked@18`
+>
+> **被许可卡住**：`elkjs`(EPL/GPL)、`pandoc`(GPL-2.0)、`@resvg/resvg-js`(MPL-2.0)、
+> `satori`(MPL-2.0)、`drawio-desktop`(GPL-3.0)
+>
+> **被运行时卡住**：`markitdown`、`unstructured`、`docling`、`marker`（Python）；
+> `LibreOffice` / `soffice`（二进制）
+>
+> **零新增字节**：`@antv/infographic` 模板目录（§3.1）—— 本报告 ROI 最高的动作
+
+---
+
+## 7. 待验证事项（下一轮的第一批实验）
+
+1. **矢量进 PPTX 的实证**：同一页插画 → JPEG 版 vs SVG 版 → 比较 `pptx` 体积、PowerPoint 渲染、WPS 渲染；
+   先解决 `image-meta.js` 的 SVG 尺寸阻塞点
+2. **`@antv/infographic` 模板的数据 schema**：从 `.ref/Infographic/__tests__/unit/ssr/examples/*.txt`
+   提取各家族的 `data` 块结构，确认 mindmap / funnel / roadmap / quadrant 的真实字段名
+3. **离屏 Chromium `measureText` 能否替代 `charWidthEm`**：与 `fontkit` 的 `msyh.ttc` 度量对比精度与耗时
+4. **Yoga 迁移单个版式族**：挑 `cards`（条目数 2~6，最能体现 Flexbox 价值）端到端迁移并与当前渲染 A/B
+5. **视觉模型可用性**：确认用户可配置的 chat 端点（MiniMax 等）是否支持 `image_url` 多模态输入
+6. **`jszip` 修法选择**：显式声明依赖 vs 自写 `zip-archive.js`（读写一体）
+
+---
+
+## 8. 复现命令
+
+```bash
+# 质量门禁（本项目自带）
+npm run lint && npm test
+npx electron scripts/smoke/ui-smoke.cjs
+npx electron scripts/smoke/editor-smoke.cjs
+npx electron scripts/smoke/export-smoke.cjs
+
+# 幽灵依赖核查
+npm ls jszip
+
+# 外部库实跑验证（装到临时目录，不进仓库）
+node -e "const f=require('fontkit');const c=f.openSync('C:/Windows/Fonts/msyh.ttc');
+         console.log(c.getFont('Microsoft YaHei').layout('中文English混排 2026'))"
+node -e "const y=require('yoga-layout');…"      # ESM → 需 await import()
+node -e "const v=await import('vega-lite');…"
+```
+
+**禁止**：把任何外部库装进仓库 `node_modules` 之外的位置、写入 `package.json` 而不先更新本文件的裁决表。

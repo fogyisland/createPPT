@@ -211,8 +211,13 @@ npm run lint && npm test
 │       ├── logger.js          # 主进程文件日志（大小轮转）
 │       ├── window-state.js    # 窗口位置 / 大小持久化与跨屏校正
 │       ├── updater.js         # electron-updater 懒加载封装（仅打包版启用）
+│       ├── log.js             # 主进程 / 渲染进程日志统一入口
+│       ├── url-guard.js       # file:// URL 归一化与比对
 │       ├── csp.js             # Content-Security-Policy 注入
 │       └── ipc-handlers.js    # IPC 路由
+├── docs/
+│   ├── INTEGRATION.md         # 外部项目调研与集成接缝地图（含 Node 18 裁决表）
+│   └── screenshots/           # README 界面截图（由 scripts/capture-screenshots.cjs 生成）
 ├── scripts/
 │   ├── copy-to-up.py          # 质量门禁 + Up/ 部署包同步
 │   └── smoke/                 # Electron 冒烟脚本（UI / 本地配图 / PDF·PNG 导出）

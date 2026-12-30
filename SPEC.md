@@ -146,6 +146,16 @@
 
 详见 `README.md` 的「项目结构」。新增运行期模块需位于 `src/` 或其子目录（自动进入部署包）；主进程入口与 preload 位于仓库根目录。
 
+外部项目选型、集成接缝与已知依赖风险记录在 `docs/INTEGRATION.md`：新增第三方依赖前先读该文件的
+「Node 18 裁决表」与「硬约束」两节，确认 Node 18（Electron 28）可用、许可宽松、不破坏离线出图与安装包体积。
+
+### 14.1 已记录的依赖风险
+
+- `src/main/pptx-morph.js` 使用 `jszip`，但 jszip **未声明**在 `package.json` 的 `dependencies` 里，
+  仅作为 pptxgenjs 的传递依赖被提升到顶层。`ppt-builder.js` 每次导出都会调用它，
+  换包管理器或调整依赖树即会 `MODULE_NOT_FOUND` 导致全部 PPT 导出失败。
+  修法见 `docs/INTEGRATION.md` §2.1。
+
 ## 15. 测试与质量门禁
 
 - 单元测试：`tests/*.test.js`（vitest），源码 CommonJS、测试 ESM
