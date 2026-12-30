@@ -31,7 +31,11 @@ describe('prototype-chain lookups', () => {
 
   it('keeps every documented diagram kind working', () => {
     for (const kind of KIND_IDS) {
-      const extra = kind === 'mermaid' ? { code: 'flowchart LR\nA-->B' } : { syntax: 'infographic chart-wordcloud\ndata\n  title x' };
+      const extra = kind === 'mermaid'
+        ? { code: 'flowchart LR\nA-->B' }
+        : (kind === 'vega'
+          ? { spec: { mark: 'bar', data: { values: [{ a: 1, b: 2 }] } } }
+          : { syntax: 'infographic chart-wordcloud\ndata\n  title x' });
       const spec = normalizeDiagramSpec({ kind, nodes: [{ title: 'a', body: 'b' }], ...extra });
       expect(spec).not.toBeNull();
       expect(spec.kind).toBe(kind);

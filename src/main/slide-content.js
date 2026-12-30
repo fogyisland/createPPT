@@ -124,6 +124,47 @@ function detectChartKind(title) {
   return 'bar';
 }
 
+// The display width of a cell: a CJK character takes two columns, a Latin
+// character one. It is what decides how much room a table column needs.
+function displayWidth(text) {
+  let width = 0;
+  for (const ch of String(text ?? '')) {
+    const code = ch.codePointAt(0) || 0;
+    width += code >= 0x2E80 ? 2 : 1;
+  }
+  return width;
+}
+
+// The share of the table width each column gets. The columns used to share the
+// width evenly, so a short label and a long description got the same box and
+// the description was squeezed into many lines. The width now follows the
+// content, with a floor so a narrow column stays readable.
+const TABLE_MIN_COLUMN_SHARE = 12;
+
+function tableColumnShares(header, rows, columns) {
+  const weights = [];
+  for (let column = 0; column < columns; column += 1) {
+    let longest = displayWidth(header[column]);
+    for (const row of rows) {
+      const width = displayWidth(row[column]);
+      if (width > longest) longest = width;
+    }
+    weights.push(Math.max(longest, 1));
+  }
+  const total = weights.reduce((sum, value) => sum + value, 0) || 1;
+  const floor = TABLE_MIN_COLUMN_SHARE;
+  const shares = weights.map((value) => Math.max((value / total) * 100, floor));
+  const sum = shares.reduce((acc, value) => acc + value, 0);
+  // The shares have to add up to 100, so the excess is taken from the widest
+  // column.
+  const excess = sum - 100;
+  if (excess > 0) {
+    const widest = shares.indexOf(Math.max(...shares));
+    shares[widest] = Math.max(shares[widest] - excess, 4);
+  }
+  return shares.map((value) => Number(value.toFixed(2)));
+}
+
 // Table rows are pipe-separated cells: the first row is the header. Every row
 // must have the same 2–5 column count, with 1–6 data rows beneath the header.
 function parseTable(items) {
@@ -133,7 +174,12 @@ function parseTable(items) {
   if (columns < 2 || columns > 5) return null;
   if (rows.some((row) => row.length !== columns)) return null;
   if (rows.some((row) => row.some((cell) => !cell))) return null;
-  return { header: rows[0], rows: rows.slice(1), columns };
+  return {
+    header: rows[0],
+    rows: rows.slice(1),
+    columns,
+    colWidths: tableColumnShares(rows[0], rows.slice(1), columns)
+  };
 }
 
 function splitStep(text) {

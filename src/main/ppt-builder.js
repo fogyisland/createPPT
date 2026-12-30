@@ -10,6 +10,7 @@ const { auditOutline } = require('./slide-qa');
 const { applyTransitionsToPptxBuffer, normalizeTransition, applyVectorImagesToPptxBuffer } = require('./pptx-ooxml');
 const { preloadMermaidDiagrams } = require('./mermaid-adapter');
 const { preloadInfographics, getCachedInfographicSvg } = require('./infographic-adapter');
+const { preloadVegaCharts, getCachedVegaSvg } = require('./vega-adapter');
 const { renderCustomSvg } = require('./visual-renderer');
 const { resolveDiagram } = require('./diagram-engine');
 const { normalizeItems } = require('./slide-content');
@@ -161,6 +162,7 @@ async function buildPPT({
   warnings.push(...auditOutline(outline, { density }));
   await preloadMermaidDiagrams(content);
   await preloadInfographics(content, theme, diagramStyle);
+  await preloadVegaCharts(content, theme);
 
   const diagramImages = new Map();
   // Every infographic page needs a Chromium round trip to rasterise, so the
@@ -169,6 +171,25 @@ async function buildPPT({
   for (let i = 0; i < outline.length; i += 1) {
     const page = outline[i];
     const spec = resolveDiagram(page, normalizeItems(page && page.content));
+    if (spec && spec.kind === 'vega') {
+      const svg = getCachedVegaSvg(spec.spec, theme);
+      if (svg) {
+        infographicJobs.push((async () => {
+          let dataUrl = '';
+          if (process.versions && process.versions.electron) {
+            try {
+              const raster = await renderCustomSvg({ svg, backgroundColor: theme.bg, width: 1290, height: 495 });
+              dataUrl = raster.dataUrl;
+            } catch (err) {
+              warnings.push(`第 ${i + 1} 页 Vega 图表栅格化失败，已改用矢量图：${err.message || err}`);
+              dataUrl = '';
+            }
+          }
+          diagramImages.set(i, dataUrl || `data:image/svg+xml;base64,${Buffer.from(svg, 'utf8').toString('base64')}`);
+        })());
+      }
+      continue;
+    }
     if (spec && spec.kind === 'infographic') {
       const svg = getCachedInfographicSvg(spec.syntax, theme, diagramStyle);
       if (svg) {

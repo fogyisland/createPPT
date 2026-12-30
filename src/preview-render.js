@@ -388,11 +388,13 @@
     if (!table.header.length) {
       return lightShell(t, d, `<div class="sp-empty" style="color:${hex(t.muted)}">${esc(L.emptyContent)}</div>`);
     }
-    const width = Math.max(28, Math.floor(88 / Math.max(table.columns || 1, 1)));
-    const headCells = table.header.map((cell) =>
-      `<th style="background:${hex(t.primary)};color:${hex(t.onPrimary)};width:${width}%">${esc(cell)}</th>`).join('');
-    const bodyRows = table.rows.map((row, rowIndex) => `<tr>` + row.map((cell) =>
-      `<td style="background:${hex(rowIndex % 2 === 0 ? t.surfaceAlt : t.surface)};color:${hex(t.ink)};border-color:${hex(t.line)}">${esc(cell)}</td>`).join('') + `</tr>`).join('');
+    const shares = table.colWidths && table.colWidths.length === table.columns
+      ? table.colWidths
+      : Array(table.columns || 1).fill(100 / Math.max(table.columns || 1, 1));
+    const headCells = table.header.map((cell, index) =>
+      `<th style="background:${hex(t.primary)};color:${hex(t.onPrimary)};width:${shares[index]}%">${esc(cell)}</th>`).join('');
+    const bodyRows = table.rows.map((row, rowIndex) => `<tr>` + row.map((cell, index) =>
+      `<td style="width:${shares[index]}%;background:${hex(rowIndex % 2 === 0 ? t.surfaceAlt : t.surface)};color:${hex(t.ink)};border-color:${hex(t.line)}">${esc(cell)}</td>`).join('') + `</tr>`).join('');
     const tableHtml = `<div class="sp-table-wrap" style="border-color:${hex(t.line)};background:${hex(t.surface)}">` +
       `<table class="sp-table"><thead><tr>${headCells}</tr></thead><tbody>${bodyRows}</tbody></table></div>`;
     return lightShell(t, d, tableHtml);

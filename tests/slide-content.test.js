@@ -68,6 +68,23 @@ describe('chart series parsing', () => {
     expect(parseChartSeries(['A|85%', 'B|70%', '普通文本'])).toBeNull();
   });
 
+  it('gives the table columns a share that follows the content', () => {
+    const uneven = parseTable(['名称|说明', '甲|这是一段很长的说明文字，用来占满整个单元格', '乙|短']);
+    expect(uneven.colWidths[1]).toBeGreaterThan(uneven.colWidths[0]);
+    const even = parseTable(['名称|说明', '甲|乙', '丙|丁']);
+    expect(Math.abs(even.colWidths[0] - even.colWidths[1])).toBeLessThan(1);
+    for (const rows of [['区域|收入|占比', '华东|120|42%'], ['区域|收入|占比|同比', '华东|120|42%|18%']]) {
+      const table = parseTable(rows);
+      const total = table.colWidths.reduce((sum, value) => sum + value, 0);
+      expect(Math.abs(total - 100)).toBeLessThan(0.05);
+    }
+  });
+
+  it('counts a Chinese character as two columns', () => {
+    const table = parseTable(['名称|说明', '甲|中文说明文字', '乙|短']);
+    expect(table.colWidths[1]).toBeGreaterThan(table.colWidths[0]);
+  });
+
   it('chooses line or pie variants from the page title', () => {
     expect(detectChartKind('近五年的增长趋势')).toBe('line');
     expect(detectChartKind('营收走势一览')).toBe('line');
@@ -91,7 +108,7 @@ describe('chart series parsing', () => {
 
 describe('table parsing', () => {
   it('parses pipe-separated rows with a header row', () => {
-    expect(parseTable(['维度|现状|目标', '成本|偏高|可控', '交付|手工|自动化'])).toEqual({
+    expect(parseTable(['维度|现状|目标', '成本|偏高|可控', '交付|手工|自动化'])).toMatchObject({
       header: ['维度', '现状', '目标'],
       columns: 3,
       rows: [['成本', '偏高', '可控'], ['交付', '手工', '自动化']]
@@ -99,7 +116,7 @@ describe('table parsing', () => {
   });
 
   it('accepts full-width pipes and trims cells', () => {
-    expect(parseTable(['指标 ｜ 数值', ' 营收 ｜ 120 '])).toEqual({
+    expect(parseTable(['指标 ｜ 数值', ' 营收 ｜ 120 '])).toMatchObject({
       header: ['指标', '数值'],
       columns: 2,
       rows: [['营收', '120']]

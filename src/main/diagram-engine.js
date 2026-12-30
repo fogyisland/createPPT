@@ -31,7 +31,8 @@ const KIND_DEFS = {
   versus: { variants: ['split'], min: 2, max: 2, re: /优劣|正反|新旧|对比分析|versus/i },
   grid: { variants: ['cards'], min: 4, max: 6, re: /矩阵卡片|能力清单|核心特性|多维能力|grid/i },
   mermaid: { variants: ['mermaid'], min: 0, max: 0, re: /$^/ },
-  infographic: { variants: ['infographic'], min: 0, max: 0, re: /$^/ }
+  infographic: { variants: ['infographic'], min: 0, max: 0, re: /$^/ },
+  vega: { variants: ['vega'], min: 0, max: 0, re: /$^/ }
 };
 const KIND_IDS = Object.keys(KIND_DEFS);
 
@@ -84,6 +85,25 @@ function normalizeDiagramSpec(raw) {
     if (!syntax) return null;
     return { kind: 'infographic', variant: 'infographic', syntax, nodes: [] };
   }
+  if (kind === 'vega') {
+    // A Vega-Lite spec is a nested object; the model may send it as a string.
+    let spec = raw.spec ?? raw.vega ?? raw.chart ?? null;
+    if (typeof spec === 'string') {
+      try {
+        spec = JSON.parse(spec);
+      } catch {
+        return null;
+      }
+    }
+    if (!spec || typeof spec !== 'object') return null;
+    // A Vega-Lite mark is a string ("bar"), an object or a list of them.
+    const mark = spec.mark;
+    const hasMark = typeof mark === 'string'
+      ? mark.length > 0
+      : (Array.isArray(mark) ? mark.length > 0 : Boolean(mark && typeof mark === 'object'));
+    if (!hasMark) return null;
+    return { kind: 'vega', variant: 'vega', spec, nodes: [] };
+  }
   const variant = clean(raw.variant ?? '', 20).toLowerCase();
   const nodes = (Array.isArray(raw.nodes) ? raw.nodes : []).map(normalizeNode).filter(Boolean).slice(0, MAX_NODES);
   const spec = { kind, variant: def.variants.includes(variant) ? variant : '', nodes };
@@ -123,7 +143,7 @@ function resolveDiagram(page, items) {
     || (page && page.infographic ? { kind: 'infographic', syntax: page.infographic } : null);
   const explicit = normalizeDiagramSpec(rawSpec);
   if (explicit) {
-    if (explicit.kind === 'mermaid' || explicit.kind === 'infographic') return explicit;
+    if (explicit.kind === 'mermaid' || explicit.kind === 'infographic' || explicit.kind === 'vega') return explicit;
     const def = kindDef(explicit.kind);
     const nodes = explicit.nodes.length ? explicit.nodes : nodesFromItems(items);
     if (nodes.length >= def.min && nodes.length <= def.max) return { ...explicit, nodes };
@@ -788,7 +808,10 @@ function describeDiagramKinds() {
     mermaid: '复杂流程/时序/状态/类/ER图（传 {"kind":"mermaid","code":"flowchart LR\\nA-->B"}）',
     // The template catalogue lives in its own module: it is long, and it is
     // verified against the installed @antv/infographic by a test.
-    infographic: '复杂信息图（传 {"kind":"infographic","syntax":"infographic <模板 id>\\ndata\\n..."}，模板与数据键见信息图一节）'
+    infographic: '复杂信息图（传 {"kind":"infographic","syntax":"infographic <模板 id>\\ndata\\n..."}，模板与数据键见信息图一节）',
+    vega: '高级数据图（treemap / heatmap / waterfall / boxplot / dumbbell / 雷达等，Vega-Lite 语法，'
+      + '传 {"kind":"vega","spec":{"mark":"treemap","data":{"values":[…]},"encoding":{…}}}；'
+      + '仅在原生图表（柱 / 折线 / 饼 / 环）表达不了时使用，输出为图片、不可在 PowerPoint 内编辑）'
   };
   return KIND_IDS.map((id) => `- ${id}：${hints[id]}`).join('\n');
 }

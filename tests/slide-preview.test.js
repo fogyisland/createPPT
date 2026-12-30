@@ -213,7 +213,7 @@ describe('buildPreviewModel', () => {
     expect(pie.layout).toBe('pie');
     expect(pie.series).toMatchObject({ labels: ['硬件', '软件', '服务'], values: [50, 30, 20], unit: '%' });
     expect(table.layout).toBe('table');
-    expect(table.table).toEqual({
+    expect(table.table).toMatchObject({
       header: ['维度', '方案 A', '方案 B'],
       columns: 3,
       rows: [['成本', '高', '低'], ['周期', '长', '短']]

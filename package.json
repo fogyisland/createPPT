@@ -30,7 +30,9 @@
     "jszip": "^3.10.1",
     "linkedom": "^0.18.15",
     "pptxgenjs": "^4.0.1",
-    "roughjs": "^4.6.6"
+    "roughjs": "^4.6.6",
+    "vega": "^6.4.6",
+    "vega-lite": "^6.4.0"
   },
   "build": {
     "appId": "com.aippt.generator",

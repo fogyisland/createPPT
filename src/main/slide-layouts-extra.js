@@ -331,7 +331,8 @@ function renderTable(pptx, theme, page, table, ctx) {
   });
   slide.addTable(buildTableRows(theme, table), {
     x: MARGIN_X, y: top, w: CONTENT_W,
-    colW: Array(table.columns).fill(CONTENT_W / table.columns),
+    // The column widths follow the content instead of sharing the width evenly.
+    colW: (table.colWidths || Array(table.columns).fill(100 / table.columns)).map((share) => (CONTENT_W * share) / 100),
     rowH,
     fontFace: (theme && theme.font) || FONT,
     fontSize: 12,

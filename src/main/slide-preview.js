@@ -28,6 +28,7 @@ const { pickCoverVariant } = require('./slide-kit');
 const { resolveDiagram, buildDiagramShapes } = require('./diagram-engine');
 const { diagramToSvg } = require('./diagram-render');
 const { getCachedInfographicSvg } = require('./infographic-adapter');
+const { getCachedVegaSvg } = require('./vega-adapter');
 
 function firstItemText(content) {
   if (!Array.isArray(content) || content.length === 0) return '';
@@ -74,6 +75,16 @@ function contentDescriptor(page, index, items, hasImage, sectionOrdinal, labels,
         diagramVariant: 'infographic',
         diagramStyle,
         diagramSvg: getCachedInfographicSvg(spec.syntax, theme, diagramStyle)
+      };
+    }
+    if (spec && spec.kind === 'vega') {
+      return {
+        ...descriptor,
+        imageSupported: false,
+        diagramKind: 'vega',
+        diagramVariant: 'vega',
+        diagramStyle,
+        diagramSvg: getCachedVegaSvg(spec.spec, theme)
       };
     }
     const result = spec ? buildDiagramShapes({ spec, theme, pageNum: index + 1, title: safePage.title, hasSummary: Boolean(summary) }) : null;

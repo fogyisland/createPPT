@@ -52,7 +52,7 @@ describe('semantic diagram engine', () => {
     expect(spec.nodes).toHaveLength(4);
   });
 
-  it('builds non-empty geometry shapes for all 8 diagram kinds', () => {
+  it('builds non-empty geometry shapes for every shape based diagram kind', () => {
     const samples = {
       cycle: ['规划：设定目标', '执行：落地推进', '检查：数据复盘', '改进：迭代优化'],
       hub: ['数据：采集治理', '算法：模型训练', '算力：弹性调度', '应用：业务赋能'],
@@ -67,7 +67,7 @@ describe('semantic diagram engine', () => {
       grid: ['安全：权限隔离', '性能：毫秒响应', '扩展：插件化', '体验：所见即所得']
     };
     for (const kind of KIND_IDS) {
-      if (kind === 'mermaid' || kind === 'infographic') continue;
+      if (kind === 'mermaid' || kind === 'infographic' || kind === 'vega') continue;
       const spec = resolveDiagram({
         diagram: { kind, center: '核心', overlap: '最佳区', axes: { x: ['低', '高'], y: ['弱', '强'] } }
       }, samples[kind]);
