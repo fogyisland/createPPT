@@ -11,7 +11,11 @@
 
 ## 2. 技术栈
 
-- **运行时**：Electron 28（Chromium + Node），渲染层纯 HTML / CSS / JavaScript + Bootstrap 5（本地打包）
+- **运行时**：Electron 37（Chromium 138 + 内置 Node 22），渲染层纯 HTML / CSS / JavaScript + Bootstrap 5（本地打包）
+  - Node 运行时随安装包一起分发，用户**不需要额外安装 Node.js**
+  - 从 Electron 28（Node 18）升上来的直接原因：Node 18 不支持 `require(esm)`，
+    而 `@antv/infographic` 依赖的 `lodash-es` 是 ESM —— 信息图在旧运行时里**每次都渲染失败**并退回普通版式；
+    Node 22 起 `require(esm)` 可用，该路径已实测恢复（详见 `docs/INTEGRATION.md` §3.9）
 - **AI 接口**：兼容 OpenAI Chat Completions 的文本端点；生图可选本地引擎或 OpenAI `images/generations` 兼容端点
 - **PPT 生成**：PptxGenJS 4
 - **设置存储**：`userData/settings.json`，API Key 经 `safeStorage` 加密
@@ -24,7 +28,7 @@
 ## 3. 界面结构
 
 - **窗口**：启动时先显示无边框 Splash 画面（`src/splash.html`，文案「Booming AI PPT 生成器 / 你的最佳工作助手」，至少展示 1.1 秒，主窗口 `ready-to-show` 后自动切换；加载失败不阻塞主窗口）；主窗口初始 1240×820，最小 960×640，标题与图标来自 `src/assets/app-icon.png`；窗口位置与大小写入 `userData/window-state.json` 并在下次启动恢复，单实例锁保证重复启动时聚焦已有窗口
-- **顶部**：应用名「Booming AI PPT 生成器」+ 标签导航 `[创建 PPT] [设置] [关于]`
+- **顶部**：应用名「Booming AI PPT 生成器」+ 标签导航 `[创建 PPT] [设置] [关于] [帮助]`
 - **创建 PPT（左栏）**：PPT 主题输入、场景模板选择（6 套 + 不套用）与「导入 .pptx 主题」、参考资料上传（docx / pptx / pdf）与解析状态、内容方向选择（9 项）、内容语言选择（auto / zh / en）、配色主题网格（19 套）、品牌主色输入、页数滑块（3–20）、生成内容 / 跳过 AI 直接生成基础大纲、首页 Star 提示
 - **大纲与编辑（右栏）**：从主题开始的空状态 → 生成后显示编辑器（启动时若存在本地草稿则显示恢复横幅）：
   - 标题栏：演示标题、AI 质检修复、生成配图、补齐缺图、生成 PPT
@@ -32,6 +36,10 @@
   - 页卡列表：每页左侧字段（标题 / 内容主旨 / 内容要点 / 演讲备注 / AI 改写 / 配图缩略图 / 上移下移复制删除 / 重绘配图），右侧 16:9 实时预览
 - **设置**：模型服务（Endpoint、API Key、模型名称 + 可用模型列表、Temperature、Max Tokens、思考强度）、输出设置（默认输出路径）、配图方式（本地生图 / 云端 AI 生图；共享配置 / 独立配置）
 - **关于**：项目信息（作者 fogyisland、仓库地址）、打赏（`receiveMark.jpg`）、Star 提示、能力清单
+- **帮助**：紧邻「关于」的帮助页，完整操作指南（11 节：快速上手、创建页各控件、编辑器工具栏与子栏、逐页可改项、配图、设置页、导出与放映、常见问题）
+  - 左侧目录由正文标题自动生成，随滚动高亮当前章节；点击目录项平滑滚动到对应小节
+  - 指南正文放在 `src/help-content.js`（HTML 字符串），页面逻辑在 `src/renderer-help.js`
+  - 编辑器子栏另有「帮助」按钮，直接跳到「编辑器 · 每一页能改什么」
 
 ## 4. 工作流程
 
@@ -202,7 +210,7 @@ YAML front matter（其中的 `title:` 作为演示标题）、`---` 分页、`#
 详见 `README.md` 的「项目结构」。新增运行期模块需位于 `src/` 或其子目录（自动进入部署包）；主进程入口与 preload 位于仓库根目录。
 
 外部项目选型、集成接缝与已知依赖风险记录在 `docs/INTEGRATION.md`：新增第三方依赖前先读该文件的
-「Node 18 裁决表」与「硬约束」两节，确认 Node 18（Electron 28）可用、许可宽松、不破坏离线出图与安装包体积。
+「Node 22 裁决表」与「硬约束」两节，确认内置 Node 22（Electron 37）可用、许可宽松、不破坏离线出图与安装包体积。
 
 ### 14.1 依赖声明约束
 
@@ -213,7 +221,11 @@ YAML front matter（其中的 `title:` 作为演示标题）、`---` 分页、`#
 `src/main/pptx-morph.js` 曾在未声明 jszip 的情况下 `require('jszip')`，而它每次 PPT 导出都会被调用；
 现已显式声明，并由 `tests/dependencies.test.js` 持续守护。
 
-新增第三方依赖前先读 `docs/INTEGRATION.md` 的「Node 18 裁决表」与「硬约束」两节。
+新增第三方依赖前先读 `docs/INTEGRATION.md` 的「Node 22 裁决表」与「硬约束」两节。
+
+已发布公告的传递依赖用 `package.json` 的 `overrides` 钉到修复版本（`js-yaml` / `source-map-js` / `semver` /
+`image-size` / `nanoid`），生产依赖树的 `npm audit` 结果为 0 条。
+全局 `nanoid` 覆盖会把 ESM-only 版本塞给 postcss，因此只对 `@excalidraw/mermaid-to-excalidraw` 生效。
 
 ## 15. 测试与质量门禁
 
@@ -233,6 +245,7 @@ YAML front matter（其中的 `title:` 作为演示标题）、`---` 分页、`#
 - [x] 本地生图 / 云端 AI 生图双引擎切换
 - [x] 导出 `.pptx`（含 notes）、PDF、逐页 PNG
 - [x] 首页与关于页 Star 提示可打开仓库地址
+- [x] 帮助页：11 节完整操作指南 + 自动目录 + 滚动高亮 + 目录跳转，编辑器内可直达对应小节
 - [x] `npm run lint`、`npm test`、冒烟脚本全部通过
 - [x] 大纲增删排序 / 草稿恢复 / 导入导出
 - [x] 6 套行业模板、`.pptx` 主题色与字体提取、折线 / 饼图 / 原生表格、内容语言切换（中 / 英 / 自动）

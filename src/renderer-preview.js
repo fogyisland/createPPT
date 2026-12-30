@@ -84,6 +84,41 @@ async function refreshSlidePreview() {
   previewImageSupport = collectImageSupport(previewModel, outlineLength);
   paintPreviewHosts();
   updateAllPageImageUi();
+  reportDiagramErrors(previewModel);
+}
+
+// A page whose diagram could not be drawn looks empty; say why instead.
+function reportDiagramErrors(model) {
+  const slides = model && Array.isArray(model.slides) ? model.slides : [];
+  const broken = slides.filter((slide) => slide && slide.diagramError);
+  if (!broken.length) {
+    clearDiagramError();
+    return;
+  }
+  const first = broken[0];
+  const page = first.pageNum || first.outlineIndex + 1;
+  const message = `第 ${page} 页的图示无法绘制：${first.diagramError}`;
+  setDiagramError(message);
+}
+
+let diagramErrorTimer = null;
+
+function setDiagramError(message) {
+  const el = document.getElementById('diagramHint');
+  if (el) {
+    el.textContent = message;
+    el.classList.remove('d-none');
+  }
+  clearTimeout(diagramErrorTimer);
+  diagramErrorTimer = setTimeout(clearDiagramError, 12000);
+}
+
+function clearDiagramError() {
+  const el = document.getElementById('diagramHint');
+  if (el) {
+    el.textContent = '';
+    el.classList.add('d-none');
+  }
 }
 
 function schedulePreviewRefresh(delay = 140) {
@@ -226,7 +261,7 @@ function renderEditablePages() {
           <button id="repairOutlineBtn" class="btn btn-outline-secondary btn-sm" type="button" title="自动检查内容问题（占位文本、标题过长、要点过多等），只重写有问题的页面">AI 质检修复</button>
           <button id="critiqueOutlineBtn" class="btn btn-outline-secondary btn-sm" type="button" title="检查整份演示的论证是否成立：论点是否回收、叙事主线是否完整、每页是否支撑上一页">叙事体检</button>
           <button id="critiqueVisualsBtn" class="btn btn-outline-secondary btn-sm" type="button" title="把渲染出来的幻灯片交给支持视觉的模型检查：文字溢出、留白失衡、版式重复">视觉体检</button>
-          <button id="editorStylePickerBtn" class="btn btn-outline-primary btn-sm" type="button" title="点击弹出并自由组合 17 种 3D 配图风格">配图风格：${escapeHtml(visualStyleSummary())}</button>
+          <button id="editorStylePickerBtn" class="btn btn-outline-primary btn-sm" type="button" title="点击弹出并自由组合 18 种 3D 配图风格">配图风格：${escapeHtml(visualStyleSummary())}</button>
           <button id="generateImgBtn" class="btn btn-outline-primary btn-sm" type="button" title="按当前配色生成配图，可在设置中切换本地生图 / 基于云端 AI 生图">生成配图</button>
           <button id="fillImagesBtn" class="btn btn-outline-primary btn-sm" type="button" title="只补齐还没有配图的页面，已配图的页面保持不动">补齐缺图</button>
           <button id="createPptBtn" class="btn btn-success btn-sm" type="button">生成 PPT</button>
@@ -239,8 +274,10 @@ function renderEditablePages() {
         <button id="exportJsonBtn" class="btn btn-quiet btn-sm" type="button" title="把当前大纲导出为 JSON 文件">导出 JSON</button>
         <button id="exportMdBtn" class="btn btn-quiet btn-sm" type="button" title="把当前大纲导出为 Markdown 文件">导出 MD</button>
         <button id="addPageBtn" class="btn btn-quiet btn-sm" type="button" title="在末尾新增一个内容页">＋ 添加页</button>
+        <button id="helpBtn" class="btn btn-quiet btn-sm" type="button" data-open-help="编辑器 · 每一页能改什么" title="打开使用说明">帮助</button>
         <button id="cancelImgBtn" class="btn btn-outline-danger btn-sm d-none" type="button" title="停止继续生成剩余的配图">取消配图</button>
         <span id="draftHint" class="draft-hint" role="status"></span>
+      <span id="diagramHint" class="diagram-hint d-none" role="status"></span>
       </div>
       <div class="pages-editor">
         ${outline.map((page, i) => {

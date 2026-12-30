@@ -11,6 +11,7 @@
   <link href="styles-editor.css" rel="stylesheet">
   <link href="styles-settings.css" rel="stylesheet">
   <link href="styles-about.css" rel="stylesheet">
+  <link href="styles-help.css" rel="stylesheet">
   <link href="styles-preview.css" rel="stylesheet">
   <link href="styles-slides.css" rel="stylesheet">
   <link href="styles-charts.css" rel="stylesheet">
@@ -44,6 +45,9 @@
         </li>
         <li class="nav-item" role="presentation">
           <a class="nav-link" data-bs-toggle="tab" href="#aboutPanel" role="tab">关于</a>
+        </li>
+        <li class="nav-item" role="presentation">
+          <a class="nav-link" data-bs-toggle="tab" href="#helpPanel" role="tab">帮助</a>
         </li>
       </ul>
     </header>
@@ -392,7 +396,7 @@
                 </div>
 
                 <div id="imageLocalInfo" class="local-image-info">
-                  <strong>完全离线渲染（3D 视觉引擎 · 17 种主题关联风格）</strong>
+                  <strong>完全离线渲染（3D 视觉引擎 · 18 种主题关联风格）</strong>
                   <span>依据页面语义、当前配色与主题词绘制 3D 立体插画，不产生任何 API 费用。</span>
                   <div class="d-flex align-items-center justify-content-between gap-2 mt-2">
                     <span id="settingsVisualStyleLabel" class="form-text m-0">当前风格：智能混搭（按主题自动组合）</span>
@@ -557,6 +561,20 @@
           </section>
         </div>
       </div>
+
+      <!-- Help Panel -->
+      <div class="tab-pane fade" id="helpPanel" role="tabpanel">
+        <div class="settings-container help-container">
+          <div class="settings-head">
+            <h2>帮助</h2>
+            <p>这份指南覆盖从填主题到导出成稿的全部操作。</p>
+          </div>
+          <div class="help-layout">
+            <nav class="help-toc" id="helpToc" aria-label="帮助目录"></nav>
+            <div class="help-body" id="helpBody"></div>
+          </div>
+        </div>
+      </div>
     </div>
 
     <div class="modal fade" id="visualStyleModal" tabindex="-1" aria-labelledby="visualStyleModalLabel" aria-hidden="true">
@@ -604,6 +622,8 @@
   <script src="renderer-image-batch.js"></script>
   <script src="renderer-editor.js"></script>
   <script src="renderer-preview.js"></script>
+  <script src="help-content.js"></script>
+  <script src="renderer-help.js"></script>
   <script src="renderer-bootstrap.js"></script>
 </body>
 </html>

@@ -11,6 +11,18 @@ function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+// Resizes and waits until the window really has the new size: measuring
+// while the resize is still being applied gives a stale layout.
+async function resizeTo(win, width, height) {
+  await win.setSize(width, height);
+  for (let attempt = 0; attempt < 40; attempt += 1) {
+    const [currentWidth, currentHeight] = win.getSize();
+    if (currentWidth === width && currentHeight === height) break;
+    await sleep(50);
+  }
+  await sleep(250);
+}
+
 const externalCalls = [];
 
 ipcMain.handle('get-settings', () => ({
@@ -136,8 +148,7 @@ app.whenReady().then(async () => {
       };
     })()`);
 
-    await win.setSize(960, 640);
-    await sleep(400);
+    await resizeTo(win, 960, 640);
     const minWidth = await win.webContents.executeJavaScript(`(() => {
       const title = document.querySelector('.app-title');
       const tabs = document.querySelector('.app-tabs');
@@ -159,8 +170,7 @@ app.whenReady().then(async () => {
       return true;
     })()`);
     await sleep(400);
-    await win.setSize(840, 620);
-    await sleep(400);
+    await resizeTo(win, 840, 620);
     const narrow = await win.webContents.executeJavaScript(`(() => {
       const workspace = document.querySelector('.workspace');
       const panel = document.querySelector('.brief-panel');
@@ -173,12 +183,12 @@ app.whenReady().then(async () => {
         // In the stacked layout the canvas sits below the brief panel and is
         // reached by scrolling, so it must keep a real height.
         canvasHeight: canvasRect ? Math.round(canvasRect.height) : 0,
-        workspaceScrollable: Boolean(workspace && workspace.scrollHeight > workspace.clientHeight + 1)
+        workspaceScrollable: Boolean(workspace && workspace.scrollHeight > workspace.clientHeight + 1),
+        viewport: [window.innerWidth, window.innerHeight]
       };
     })()`);
 
-    await win.setSize(720, 560);
-    await sleep(400);
+    await resizeTo(win, 720, 560);
     const narrowest = await win.webContents.executeJavaScript(`(() => {
       const bar = document.querySelector('.app-bar');
       const workspace = document.querySelector('.workspace');
@@ -188,8 +198,59 @@ app.whenReady().then(async () => {
       };
     })()`);
 
-    await win.setSize(1440, 1000);
-    await sleep(300);
+    await resizeTo(win, 1440, 1000);
+
+    // The help panel sits next to About and holds the whole guide.
+    await win.webContents.executeJavaScript(`document.querySelector('.app-tabs a[href="#helpPanel"]').click(), true`);
+    await sleep(600);
+
+    const helpState = await win.webContents.executeJavaScript(`(() => {
+      const panel = document.getElementById('helpPanel');
+      const body = document.getElementById('helpBody');
+      const toc = document.getElementById('helpToc');
+      const sections = body ? Array.from(body.querySelectorAll('.help-section')) : [];
+      const nav = Array.from(document.querySelectorAll('.app-tabs .nav-link')).map((a) => a.textContent.trim());
+      const panelRect = panel ? panel.getBoundingClientRect() : null;
+      const tocRect = toc ? toc.getBoundingClientRect() : null;
+      return {
+        visible: panel ? panel.classList.contains('active') && getComputedStyle(panel).display !== 'none' : false,
+        nav,
+        sectionCount: sections.length,
+        headings: sections.map((s) => (s.querySelector('h3') ? s.querySelector('h3').textContent.trim() : '')),
+        tocCount: toc ? toc.querySelectorAll('.help-toc-link').length : 0,
+        tocLabels: toc ? Array.from(toc.querySelectorAll('.help-toc-link')).map((a) => a.textContent.trim()) : [],
+        panelOverflowX: panel ? panel.scrollWidth - panel.clientWidth : -1,
+        bodyOverflowX: body ? body.scrollWidth - body.clientWidth : -1,
+        tocInsidePanel: Boolean(panelRect && tocRect && tocRect.left >= panelRect.left - 1 && tocRect.right <= panelRect.right + 1),
+        // Every section must have a heading, otherwise the table of contents
+        // would point at an empty block.
+        everySectionHasHeading: sections.every((s) => Boolean(s.querySelector('h3')))
+      };
+    })()`);
+
+    // A jump from the table of contents has to land on the section.
+    await win.webContents.executeJavaScript(`(() => {
+      const links = document.querySelectorAll('#helpToc .help-toc-link');
+      const link = links[Math.min(5, links.length - 1)];
+      if (link) link.click();
+      return true;
+    })()`);
+    await sleep(600);
+    const helpJump = await win.webContents.executeJavaScript(`(() => {
+      const container = document.querySelector('#helpPanel .settings-container');
+      const active = document.querySelector('#helpToc .help-toc-link.active');
+      return {
+        scrollTop: container ? Math.round(container.scrollTop) : -1,
+        activeLabel: active ? active.textContent.trim() : ''
+      };
+    })()`);
+
+    await win.webContents.executeJavaScript(`(() => {
+      const tab = document.querySelector('.app-tabs a[href="#createPanel"]');
+      if (tab) tab.click();
+      return true;
+    })()`);
+    await sleep(400);
 
     await win.webContents.executeJavaScript(`(() => {
       const btn = document.querySelector('#aboutPanel .about-star-btn');
@@ -222,10 +283,22 @@ app.whenReady().then(async () => {
       failures.push(`narrowest layout (720px): ${JSON.stringify(narrowest)}`);
     }
     if (externalCalls.length < 2 || externalCalls.some((url) => url !== 'https://github.com/fogyisland/createPPT')) failures.push('external calls');
+    if (!helpState.visible) failures.push('help panel not visible');
+    if (helpState.nav.join(',') !== '创建 PPT,设置,关于,帮助') failures.push(`help tab placement: ${helpState.nav.join(',')}`);
+    if (helpState.sectionCount < 8) failures.push(`help sections: ${helpState.sectionCount}`);
+    if (!helpState.everySectionHasHeading) failures.push('a help section has no heading');
+    if (helpState.tocCount !== helpState.sectionCount) failures.push(`toc entries ${helpState.tocCount} != sections ${helpState.sectionCount}`);
+    if (helpState.tocLabels.join('|') !== helpState.headings.join('|')) failures.push('toc labels do not match the headings');
+    if (helpState.panelOverflowX > 0 || helpState.bodyOverflowX > 0) failures.push('help overflow');
+    if (!helpState.tocInsidePanel) failures.push('help toc outside the panel');
+    if (helpJump.scrollTop <= 0) failures.push(`toc jump did not scroll: ${JSON.stringify(helpJump)}`);
+    if (!helpJump.activeLabel) failures.push('toc did not mark the section on screen');
     if (errors.length > 0) failures.push(`console errors: ${errors.join(' | ')}`);
 
     console.log('HOME_STATE', JSON.stringify(homeState));
     console.log('ABOUT_STATE', JSON.stringify(aboutState));
+    console.log('HELP_STATE', JSON.stringify(helpState));
+    console.log('HELP_JUMP', JSON.stringify(helpJump));
     console.log('MIN_WIDTH', JSON.stringify(minWidth));
     console.log('NARROW_STATE', JSON.stringify(narrow));
     console.log('NARROWEST_STATE', JSON.stringify(narrowest));

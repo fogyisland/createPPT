@@ -4,6 +4,10 @@
 > 用于后续排期。**所有结论都经过实跑验证**（Node 18.18 / Electron 28 / Windows），
 > 不是凭 README 推断。复现命令见每节末尾。
 >
+> **2026-12-31 更新**：运行时已从 Electron 28（Node 18.18）升到 **Electron 37（内置 Node 22.21.1）**，
+> 起因是 Node 18 不支持 `require(esm)`，导致 AntV 信息图**每次都渲染失败**（详见 §3.9）。
+> 因此下文凡是提到「Node 18」的裁决，基准已改为 Node 22 —— 一票否决清单随之放宽。
+>
 > 相关：`SPEC.md`（运行时行为规格）、`.claude/skills/ppt-design/SKILL.md`（生成质量规范的单一事实来源）。
 
 ---
@@ -19,9 +23,9 @@
 
 | 约束 | 来源 | 影响 |
 |---|---|---|
-| **Node 18.18**（Electron 28） | `package.json` electron `^28.0.0` | 一票否决 `engines.node >= 20/22` 的库 |
+| **Node 22.21**（Electron 37） | `package.json` electron `^37.10.1` | 一票否决 `engines.node >= 24` 的库（§3.9） |
 | **CommonJS 主进程** | 全仓 `require()` | ESM-only 的库必须 `await import()`（先例：`src/main/mermaid-adapter.js:21`） |
-| **安装包 ~74 MB** | `dist/` 实测 | vega-lite 一家就 +8~12 MB |
+| **安装包 ~82 MB** | `dist/` 实测 | vega-lite 一家就 +8~12 MB（实测 +2.2 MB） |
 | **完全离线可用** | 本地插画引擎是卖点 | 任何运行时联网/取 CDN 资源的库直接出局 |
 | **无 Python 运行时** | 项目红线 | `markitdown` / `unstructured` / `docling` / `marker` 出局 |
 | **不引入 Playwright / Puppeteer / sharp** | `SKILL.md:51` | 栅格化继续用 Electron 自带 Chromium |
@@ -461,6 +465,73 @@ RST 那部分可选 —— 简化的「论点-证据-结论」清单能拿到 80
 
 ---
 
+### 3.9 Electron 运行时升级（28 → 37）—— 把 Node 打包进应用，顺手修好信息图
+
+**起因不是"想要新版本"，而是一条一直坏着的路径。**
+
+调研 AntV 信息图时用系统 Node 25 跑探针，**通过**；装进 Electron 28 一跑，**每次都失败**：
+
+```
+require() of ES Module .../lodash-es/lodash.js from .../@antv/infographic/lib/utils/data.js not supported.
+Instead change the require of lodash.js ... to a dynamic import()
+```
+
+| 运行时 | Node | `require(esm)` | AntV 信息图 |
+|---|---|---|---|
+| 系统 Node | 25.8.2 | ✅ | ✅ 渲染出 1267 字符的 SVG |
+| **Electron 28（旧）** | **18.18.2** | ❌ | ❌ 每次都退回普通版式 |
+| **Electron 37（现）** | **22.21.1** | ✅ | ✅ 1267 字符，与系统 Node 一致 |
+
+Node 18 不支持 `require(esm)`，而 `@antv/infographic` 内部是 CommonJS 里 `require('lodash-es')` ——
+这在 Node 18 下无解（除非打补丁改它的源码）。
+**Node 22.12+ 起 `require(esm)` 默认可用**，所以升级运行时是唯一干净的修法。
+
+**代价与收益**
+
+| 项 | 结果 |
+|---|---|
+| 安装包体积 | 81.7 MB → 待重测（Electron 37 的 Chromium 更大） |
+| `electron-updater@6.8.11` | 不限 Electron 版本，无需改动 |
+| `console-message` 事件签名 | **未变**（仍是 `(event, level, message)`，level 仍是数字）—— 冒烟脚本无需改 |
+| 主进程 `require()` 语义 | 未变，CommonJS 全部照常 |
+| `webPreferences.sandbox` / CSP | 未变 |
+| 4 个冒烟脚本 | 全部通过 |
+| 信息图路径 | **由坏变好** |
+
+**"把 Node 打包进程序"的准确含义**：Electron 本来就自带 Node 运行时，
+用户**从来不需要另外装 Node.js**；这次升级做的是把那个内置运行时换成现代版本，
+顺带让 ESM 依赖可用。真正的"附带一个 node.exe"对 Electron 应用没有意义。
+
+**版本钉法**：`electron@37.10.1`。Electron 45 要求 Node ≥ 22.12（那是 Electron 自己要跑的 Node），
+而 `vega-lite@6.5.0` 要求 Node ≥ 22 —— 两者都要留出余量，37 是当前最稳的一档。
+
+---
+
+### 3.10 传递依赖的安全公告 —— `overrides` 钉到修复版本
+
+`npm audit` 的生产依赖部分一度有 12 条公告，全部来自几个传递依赖。用 `package.json` 的
+`overrides` 钉版本后降到 **0 条**：
+
+| 包 | 原版本 | 钉到 | 公告 |
+|---|---|---|---|
+| `js-yaml` | 4.1.1 | ^4.3.3 | 4 条 DoS（merge key 链、`!!omap`、`maxTotalMergeKeys`） |
+| `source-map-js` | 1.2.1 | ^1.3.0 | postcss 链上的公告 |
+| `semver` | 7.7.4 | ^7.8.6 | range 解析的 ReDoS |
+| `image-size` | 1.2.1 | ^2.4.0 | JXL / HEIF / ICNS 解析器死循环 |
+| `nanoid` | 4.0.2 | ^5.1.16 | **只对 `@excalidraw/mermaid-to-excalidraw` 生效** |
+
+**为什么 `nanoid` 不做全局覆盖**：全局覆盖会把 ESM-only 的 5.x 塞给 postcss（它要的是 CJS 的 3.x），
+CommonJS 的 `require()` 直接炸，AntV 信息图那条刚修好的路径会再坏一次。
+所以只对 mermaid 一家生效 —— 它本来就是 ESM。
+
+**`domutils` 为什么没修掉**：`linkedom@0.18.15`（最新版）依赖 `htmlparser2@^10.1.0`，
+后者依赖 `domutils@^3.2.2`，而 domutils 的修复版在 4.x —— 主版本不兼容。
+npm 自己的"修复方案"是装 `linkedom@0.0.2`（远古版本，接口完全不同）。
+硬推 4.x 有实测风险：`htmlparser2@10` 与 `domutils@4` 的 API 并不完全对齐，
+而 linkedom 的解析器正建立在 htmlparser2 之上。**留着 4 条 domutils 公告，比赌坏信息图划算。**
+
+---
+
 ## 4. 已评估并否决的项目
 
 | 项目 | 许可 | 否决理由 |
@@ -505,14 +576,12 @@ RST 那部分可选 —— 简化的「论点-证据-结论」清单能拿到 80
 | **P11** | Vega-Lite 图表长尾（§3.4） | ✅ 已接入：安装包 **+2.2 MB**（81.7 MB），无新增漏洞；只补长尾，柱 / 折线 / 饼 / 环仍是可编辑的原生图表 |
 | **P12** | 用户 PPTX 母版模板（§3.8） | ⏸️ **暂缓**，理由见 §3.8 |
 
-## 6. 一页速查：Node 18 裁决
+## 6. 一页速查：Node 22 裁决
 
-> **现在就能装**（MIT / BSD / Apache-2.0，Node 18）：`fontkit`、`yoga-layout`、`markdown-it`、
-> `vega-lite@6.4.0` + `vega@6`、`@marp-team/marp-core`、`mammoth`、`dagre`（已装）
+> **现在就能装**（MIT / BSD / Apache-2.0，内置 Node 22）：`fontkit`、`yoga-layout`、`markdown-it`、
+> `vega-lite@6.4.0` + `vega@6`、`@marp-team/marp-core`、`mammoth`、`dagre`、`pptx-automizer@0.9.x`（已装）
 >
-> **被 Node ≥ 20/22 卡住**：`pptx-automizer@0.9.x`、`@slide-agent/core`、`@hirokisakabe/pom`、
-> `@slideglance/builder`、`@office-kit/pptx-preview`、`@pptx-studio/text`、`officeparser@8.x`、
-> `slidev`、`@mermaid-js/mermaid-cli`、`pdfjs-dist@>=4.9`、`vega-lite@6.5.0`、`marked@18`
+> **仍被 Node ≥ 24 卡住**：无（Electron 45 需要 Node ≥ 22.12，但那是 Electron 自身的要求，不是依赖的要求）
 >
 > **被许可卡住**：`elkjs`(EPL/GPL)、`pandoc`(GPL-2.0)、`@resvg/resvg-js`(MPL-2.0)、
 > `satori`(MPL-2.0)、`drawio-desktop`(GPL-3.0)
@@ -522,19 +591,23 @@ RST 那部分可选 —— 简化的「论点-证据-结论」清单能拿到 80
 >
 > **零新增字节**：`@antv/infographic` 模板目录（§3.1）—— 本报告 ROI 最高的动作
 
----
-
 ## 7. 待验证事项（下一轮的第一批实验）
 
-1. ~~**矢量进 PPTX 的实证**~~ → 见 §2.2，已定位阻塞点（`image-meta.js` 的 SVG 尺寸）与 WPS 兜底方案，待做
+1. ~~**矢量进 PPTX 的实证**~~ → **已完成**（§2.2）：SVG 以 `<asvg:svgBlip>` 并列嵌入，栅格留作 WPS 兜底
 2. ~~**`@antv/infographic` 模板的数据 schema**~~ → **已完成**（§3.1）：4 个家族的数据键与条目字段已实测确认，
    并发现 3 个"坑"（文字在 foreignObject、compare 家族 schema 随模板而变、hierarchy/relation 在 0.2.20 不可用）
-3. **离屏 Chromium `measureText` 能否替代 `charWidthEm`**：与 `fontkit` 的 `msyh.ttc` 度量对比精度与耗时
-4. **Yoga 迁移单个版式族**：挑 `cards`（条目数 2~6，最能体现 Flexbox 价值）端到端迁移并与当前渲染 A/B
-5. **视觉模型可用性**：确认用户可配置的 chat 端点（MiniMax 等）是否支持 `image_url` 多模态输入
+3. ~~**离屏 Chromium `measureText` 能否替代 `charWidthEm`**~~ → **已绕开**（§2.3）：没引 `fontkit`，
+   改成"拉丁整词换行 + CJK 任意断行"的真实断行模型，零依赖
+4. ~~**Yoga 迁移单个版式族**~~ → **已否决**（§3.3）：实测 Yoga 的 gap 与 grow 语义都对不上现有输出，
+   改走表格列宽按内容分配的路线
+5. **视觉模型可用性**：视觉体检已接线（§2.5），但**用户自己的 chat 端点是否支持 `image_url` 多模态**仍取决于服务商；
+   不支持时工具会明确报错而不是静默跳过
 6. ~~**`jszip` 修法选择**~~ → **已选**：显式声明依赖（并已加守护测试）
-7. **内容密度旋钮的落点**：本应用没有 `verbosity` 概念，需在 `ai-service.buildOutlinePrompt` 注入，
-   并在设置页加一个下拉；同时 `outline-schema.js` 需要每页字数预算（对照 `slide-qa.js` 的字符数阈值）
+7. ~~**内容密度旋钮的落点**~~ → **已完成**（§3.6）：`contentDensity` 三档，提示词与质检共用同一预算
+8. **`pptx-automizer` 的母版发现能力**（§3.8）：需要 Electron 32+ 与 Node 20 才能装 0.9.x，
+   且 0.8.x 的 API 无公开文档，无法验证它能否发现 pptxgenjs 生成的母版 —— 等 Electron 再升一档后重新评估
+9. **`domutils` 4.x 的兼容性**（§3.10）：4 条 domutils 公告留着未修，
+   若要修得先验证 `htmlparser2@10` + `domutils@4` 下 linkedom 的解析是否仍正确
 
 ---
 

@@ -41,6 +41,21 @@ function coverMeta(topic, deckTitle) {
   return topic && topic !== deckTitle ? `${topic} · ${year}` : year;
 }
 
+// Why a diagram could not be drawn, in words the user can act on.
+function diagramErrorFor(spec) {
+  if (!spec) return '';
+  if (spec.kind === 'mermaid') {
+    return 'Mermaid 代码无法解析：需要形如 "flowchart LR" 的图声明，且箭头只支持 -->、-.->、==>（不支持 -->>）';
+  }
+  if (spec.kind === 'infographic') {
+    return '信息图 DSL 无法解析：该模板的 data 块格式不正确';
+  }
+  if (spec.kind === 'vega') {
+    return 'Vega-Lite 图表无法编译：spec 不合法';
+  }
+  return '该图示无法绘制，已退回普通版式';
+}
+
 function contentDescriptor(page, index, items, hasImage, sectionOrdinal, labels, theme, diagramStyle) {
   const safePage = { ...page, title: String((page && page.title) || '') };
   const summary = String((page && page.summary) || '').trim();
@@ -94,7 +109,10 @@ function contentDescriptor(page, index, items, hasImage, sectionOrdinal, labels,
       diagramKind: result ? result.kind : '',
       diagramVariant: result ? result.variant : '',
       diagramStyle: diagramStyle,
-      diagramSvg: result ? diagramToSvg(result, theme, { style: diagramStyle }) : ''
+      diagramSvg: result ? diagramToSvg(result, theme, { style: diagramStyle }) : '',
+      // The diagram was asked for but could not be drawn: the editor shows the
+      // reason instead of an empty page.
+      diagramError: result ? '' : diagramErrorFor(spec)
     };
   }
   if (layout === 'chart' || layout === 'line' || layout === 'pie') {

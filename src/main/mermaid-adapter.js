@@ -1,11 +1,20 @@
 // Converts Mermaid diagram syntax into neutral diagram-engine shapes via
 // @excalidraw/mermaid-to-excalidraw (MIT). Layout happens in pure JS (pele);
 // linkedom provides the minimal DOMParser/document shim needed in Electron main.
+//
+// The bundled parser only knows a subset of Mermaid, and it fails silently:
+// a diagram that cannot be parsed simply disappears from the preview. The
+// normalisation below maps the common spellings onto what the parser
+// understands, so hand written and model written code both draw.
 const { fitFontSize } = require('./slide-kit');
+const { log } = require('./log');
 
 const MAX_CACHE = 64;
 const cache = globalThis.__createPptMermaidCache || (globalThis.__createPptMermaidCache = new Map());
 let parserPromise = null;
+
+// The diagram declarations the parser recognises.
+const DECLARATION_RE = /^\s*(?:flowchart|graph|sequenceDiagram|classDiagram|stateDiagram|stateDiagram-v2|erDiagram|journey|gantt|pie|mindmap|timeline|quadrantChart)\b/i;
 
 function ensureDomShim() {
   if (typeof globalThis.DOMParser === 'function' && typeof globalThis.document === 'object') return;
@@ -23,8 +32,25 @@ async function getParser() {
   return parserPromise;
 }
 
+// Maps the spellings the parser does not know onto the ones it does:
+//  - a missing diagram declaration ("A-->B") is read as a left to right flow
+//  - the thick arrow "-->>" is not in the parser's grammar
+//  - the "()]" node shape is not either
+function normalizeMermaidCode(code) {
+  const text = String(code ?? '').replace(/\r\n/g, '\n').trim().slice(0, 4000);
+  if (!text) return '';
+  const arrows = text
+    .replace(/-->>/g, '-->')
+    .replace(/===>/g, '-->')
+    .replace(/--->/g, '-->')
+    // "A(文本]" is not a valid node shape; the round one is "A(文本)".
+    .replace(/\(([^()[\]\n]*)\]/g, '($1)');
+  if (DECLARATION_RE.test(arrows)) return arrows;
+  return `flowchart LR\n${arrows}`;
+}
+
 function cleanMermaidCode(code) {
-  return String(code ?? '').replace(/\r\n/g, '\n').trim().slice(0, 4000);
+  return normalizeMermaidCode(code);
 }
 
 async function parseMermaid(code) {
@@ -50,7 +76,12 @@ async function preloadMermaidDiagrams(content) {
     const diag = page && page.diagram;
     const code = (diag && diag.kind === 'mermaid' && diag.code) || (page && page.mermaid);
     if (code && !getCachedMermaid(code)) {
-      tasks.push(parseMermaid(code).catch(() => null));
+      // A diagram the parser cannot read disappears from the preview; the
+      // reason has to be written down or the page just looks empty.
+      tasks.push(parseMermaid(code).catch((err) => {
+        log.warn('Mermaid 图示解析失败，该页将退回普通版式:', err.message || err);
+        return null;
+      }));
     }
   }
   if (tasks.length) await Promise.all(tasks);

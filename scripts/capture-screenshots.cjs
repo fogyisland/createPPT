@@ -147,6 +147,9 @@ app.whenReady().then(async () => {
   await run(shell, `document.querySelector('.app-tabs a[href="#aboutPanel"]').click(), true`, 'about tab');
   await sleep(800);
   await capture(shell, 'about.png');
+  await run(shell, `document.querySelector('.app-tabs a[href="#helpPanel"]').click(), true`, 'help tab');
+  await sleep(800);
+  await capture(shell, 'help.png');
 
   // The editor needs a window of its own: reloading a window invalidates its
   // capture surface, and Electron 28 fails a fresh loadFile() right after a

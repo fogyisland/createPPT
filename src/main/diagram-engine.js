@@ -805,7 +805,8 @@ function describeDiagramKinds() {
     zigzag: '交错演进/里程碑（3-6 个，上下错落排列）',
     versus: '双侧对比（恰好 2 个，可带 children 数组列要点）',
     grid: '多维能力网格（4-6 个）',
-    mermaid: '复杂流程/时序/状态/类/ER图（传 {"kind":"mermaid","code":"flowchart LR\\nA-->B"}）',
+    mermaid: '复杂流程/时序/状态/类/ER图（传 {"kind":"mermaid","code":"flowchart LR\\nA-->B"}；'
+      + 'code 必须以 flowchart LR / graph TD / sequenceDiagram 等图声明开头，箭头只用 --> 或 -.-> 或 ==>，不要用 -->>）',
     // The template catalogue lives in its own module: it is long, and it is
     // verified against the installed @antv/infographic by a test.
     infographic: '复杂信息图（传 {"kind":"infographic","syntax":"infographic <模板 id>\\ndata\\n..."}，模板与数据键见信息图一节）',

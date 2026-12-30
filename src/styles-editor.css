@@ -237,6 +237,19 @@ per-page fields and the live preview hosts. */
   color: var(--muted);
 }
 
+/* Why a page's diagram did not draw. */
+.editor-subbar .diagram-hint {
+  flex: 0 0 100%;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: #b42318;
+  background: #fef3f2;
+  border: 1px solid #fda29b;
+  border-radius: 6px;
+  padding: 4px 8px;
+  margin-top: 6px;
+}
+
 .pages-editor {
   flex: 1;
   min-height: 0;
