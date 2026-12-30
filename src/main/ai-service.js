@@ -8,6 +8,15 @@ const {
   describeDensity, DEFAULT_DENSITY
 } = require('./ppt-skill');
 const { normalizeOutlinePlan, normalizePage } = require('./outline-schema');
+const {
+  buildCommitmentPrompt,
+  buildCritiquePrompt,
+  parseCommitment,
+  parseCritique,
+  criticPages
+} = require('./narrative-critic');
+const { buildVisualCritiquePrompt, parseVisualCritique } = require('./visual-critic');
+const { buildExportPayload, captureSlides } = require('./export-service');
 const { auditOutline } = require('./slide-qa');
 const { extractOutlinePlan, repairJsonText } = require('./json-repair');
 const { describeDirection, directionLine, getDirection, DEFAULT_DIRECTION_ID } = require('./content-directions');
@@ -114,10 +123,22 @@ function parseThemePick(text) {
   return { themeId, reason: String(parsed.reason || '').trim().slice(0, 60) };
 }
 
-function buildChatRequestBody({ modelName, prompt, maxTokens, temperature, reasoningEffort }) {
+// The content of a message is either plain text or, when the caller passes
+// images, the multimodal form the OpenAI compatible protocol expects:
+// [{"type":"text",...},{"type":"image_url","image_url":{"url":"data:..."}}]
+function buildMessageContent(prompt, images) {
+  const list = Array.isArray(images) ? images.filter((image) => typeof image === 'string' && image) : [];
+  if (list.length === 0) return prompt;
+  return [
+    { type: 'text', text: String(prompt || '') },
+    ...list.map((image) => ({ type: 'image_url', image_url: { url: image } }))
+  ];
+}
+
+function buildChatRequestBody({ modelName, prompt, maxTokens, temperature, reasoningEffort, images }) {
   const body = {
     model: modelName,
-    messages: [{ role: 'user', content: prompt }],
+    messages: [{ role: 'user', content: buildMessageContent(prompt, images) }],
     max_tokens: maxTokens,
     temperature
   };
@@ -130,7 +151,7 @@ function buildChatRequestBody({ modelName, prompt, maxTokens, temperature, reaso
 // `reasoning_effort: "none"` turns that off where supported. Gateways that do
 // not know the field answer 400/422, so retry once without it and let the
 // budget-based reasoning fallback in generateContent handle those providers.
-async function requestChatReply({ prompt, apiKey, apiEndpoint, modelName, temperature, maxTokens, timeoutMs, reasoningEffort }) {
+async function requestChatReply({ prompt, apiKey, apiEndpoint, modelName, temperature, maxTokens, timeoutMs, reasoningEffort, images }) {
   const endpoint = resolveChatEndpoint(apiEndpoint);
   const headers = {
     'Authorization': `Bearer ${apiKey}`,
@@ -139,7 +160,7 @@ async function requestChatReply({ prompt, apiKey, apiEndpoint, modelName, temper
   const send = (effort) => fetchWithTimeout(endpoint, {
     method: 'POST',
     headers,
-    body: JSON.stringify(buildChatRequestBody({ modelName, prompt, maxTokens, temperature, reasoningEffort: effort }))
+    body: JSON.stringify(buildChatRequestBody({ modelName, prompt, maxTokens, temperature, reasoningEffort: effort, images }))
   }, timeoutMs);
   let response = await send(reasoningEffort);
   if (!response.ok && REASONING_EFFORT_VALUES.has(reasoningEffort)
@@ -174,7 +195,6 @@ async function requestChatContent(options) {
   const reply = await requestChatReply(options);
   return reply.content;
 }
-
 function hasReasoningSignal(reply) {
   if (!reply) return false;
   if (Number(reply.reasoningTokens) > 0) return true;
@@ -454,6 +474,79 @@ async function revisePage({ topic, page, pageNum, instruction, apiKey, apiEndpoi
     reasoningEffort
   });
   return { page: parseRevisedPage(reply, page, number) };
+}
+
+// Deck-level critique: what is the deck arguing, and do the pages support it?
+// Two cheap calls on a small model; the pages it names can be fed into the
+// existing repair loop.
+async function critiqueOutline({ topic, content, apiKey, apiEndpoint, modelName, reasoningEffort = DEFAULT_REASONING_EFFORT }) {
+  if (!String(apiKey || '').trim()) throw new Error('请先在「模型服务」中填写 API Key');
+  const outline = Array.isArray(content && content.outline) ? content.outline : [];
+  if (outline.length < 3) throw new Error('页数太少，叙事体检至少需要 3 页');
+
+  const commitmentReply = await requestChatContent({
+    prompt: buildCommitmentPrompt(topic, outline),
+    apiKey,
+    apiEndpoint,
+    modelName,
+    temperature: 0.2,
+    maxTokens: 900,
+    timeoutMs: 45000,
+    reasoningEffort
+  });
+  const commitment = parseCommitment(commitmentReply);
+
+  const critiqueReply = await requestChatContent({
+    prompt: buildCritiquePrompt(topic, outline, commitment),
+    apiKey,
+    apiEndpoint,
+    modelName,
+    temperature: 0.3,
+    maxTokens: 1600,
+    timeoutMs: 60000,
+    reasoningEffort
+  });
+  const critique = parseCritique(critiqueReply, outline.length);
+  return {
+    commitment,
+    ...critique,
+    pages: criticPages(critique.issues, outline.length)
+  };
+}
+
+// Visual critique: the slides are rendered by the export machinery and shown
+// to a model that can see them. Needs a vision capable chat endpoint.
+async function critiqueVisuals({ topic, content, apiKey, apiEndpoint, modelName, reasoningEffort = DEFAULT_REASONING_EFFORT, themeId, customPrimary, customTheme, themeMode, diagramStyle, onProgress }) {
+  if (!String(apiKey || '').trim()) throw new Error('请先在「模型服务」中填写 API Key');
+  const outline = Array.isArray(content && content.outline) ? content.outline : [];
+  if (outline.length < 2) throw new Error('页数太少，视觉体检至少需要 2 页');
+
+  const payload = buildExportPayload({
+    content,
+    themeId,
+    customPrimary,
+    customTheme,
+    themeMode,
+    topic,
+    images: {},
+    language: 'auto',
+    diagramStyle
+  });
+  const shots = await captureSlides(payload, { onProgress });
+  if (shots.length === 0) throw new Error('没有可检查的页面');
+
+  const reply = await requestChatContent({
+    prompt: buildVisualCritiquePrompt(topic, shots, shots.length),
+    images: shots.map((shot) => shot.dataUrl),
+    apiKey,
+    apiEndpoint,
+    modelName,
+    temperature: 0.3,
+    maxTokens: 1600,
+    timeoutMs: 120000,
+    reasoningEffort
+  });
+  return { ...parseVisualCritique(reply, shots.length), shots: shots.length };
 }
 
 async function recommendTheme({ topic, content, apiKey, apiEndpoint, modelName, reasoningEffort = DEFAULT_REASONING_EFFORT }) {
@@ -943,6 +1036,7 @@ module.exports = {
   buildChatRequestBody,
   generateContent,
   buildOutlinePrompt,
+  buildMessageContent,
   buildThemePrompt,
   recommendTheme,
   buildDynamicSvgPrompt,
@@ -951,6 +1045,8 @@ module.exports = {
   repairContent,
   buildRepairPrompt,
   revisePage,
+  critiqueOutline,
+  critiqueVisuals,
   buildRevisePrompt,
   parseRevisedPage,
   generateImage,

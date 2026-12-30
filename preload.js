@@ -3,6 +3,8 @@ const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('electronAPI', {
   generateContent: (params) => ipcRenderer.invoke('generate-content', params),
   repairContent: (params) => ipcRenderer.invoke('repair-content', params),
+  critiqueOutline: (params) => ipcRenderer.invoke('critique-outline', params),
+  critiqueVisuals: (params) => ipcRenderer.invoke('critique-visuals', params),
   revisePage: (params) => ipcRenderer.invoke('revise-page', params),
   getPreviewModel: (params) => ipcRenderer.invoke('preview-model', params),
   recommendTheme: (params) => ipcRenderer.invoke('recommend-theme', params),

@@ -131,6 +131,86 @@ async function repairOutlineContent() {
   }
 }
 
+// Deck-level critique: does the deck argue anything? The pages the critic
+// names are shown with the reason, and the existing repair loop can rewrite
+// them.
+async function critiqueOutlineContent() {
+  if (!currentContent || !currentContent.outline) return;
+  syncOutlineFromEditor();
+  const critiqueBtn = document.getElementById('critiqueOutlineBtn');
+  const apiKey = apiKeyInput.value.trim();
+  if (!apiKey) { showError('请先填写 API Key 再进行叙事体检'); return; }
+  hideError();
+  setLoading(true, critiqueBtn);
+  statusText.textContent = '正在检查整份演示的论证...';
+  try {
+    const result = await window.electronAPI.critiqueOutline({
+      topic: topicInput.value.trim(),
+      direction: directionSelect?.value || 'auto',
+      language: currentLanguage(),
+      content: currentContent,
+      apiKey,
+      apiEndpoint: apiEndpointInput.value.trim(),
+      modelName: modelNameInput.value.trim()
+    });
+    if (!result.success) { showError(result.error || '叙事体检失败'); return; }
+    const issues = result.issues || [];
+    if (!issues.length) {
+      const thesis = (result.commitment && result.commitment.thesis) || '';
+      statusText.textContent = thesis ? `叙事体检通过：${thesis}` : '叙事体检通过，未发现论证问题';
+      return;
+    }
+    const lines = issues.map((issue) => `第 ${issue.page} 页${issue.severity === 'high' ? '（严重）' : ''}：${issue.message}`);
+    showError(`叙事体检发现 ${issues.length} 处问题：\n${lines.join('\n')}`);
+    statusText.textContent = `叙事体检发现 ${issues.length} 处问题（详见左侧提示）`;
+    logWarn('Narrative critique:', issues);
+  } catch (err) {
+    showError(err.message || '叙事体检失败');
+  } finally {
+    setLoading(false, critiqueBtn);
+  }
+}
+
+// Visual critique: the slides are rendered and shown to a model that can
+// see them. Needs a vision capable chat endpoint.
+async function critiqueVisualsContent() {
+  if (!currentContent || !currentContent.outline) return;
+  syncOutlineFromEditor();
+  const critiqueBtn = document.getElementById('critiqueVisualsBtn');
+  const apiKey = apiKeyInput.value.trim();
+  if (!apiKey) { showError('请先填写 API Key 再进行视觉体检'); return; }
+  hideError();
+  setLoading(true, critiqueBtn);
+  statusText.textContent = '正在渲染幻灯片并做视觉检查...';
+  try {
+    const result = await window.electronAPI.critiqueVisuals({
+      topic: topicInput.value.trim(),
+      content: currentContent,
+      apiKey,
+      apiEndpoint: apiEndpointInput.value.trim(),
+      modelName: modelNameInput.value.trim(),
+      themeId: currentThemeId || styleSelect.value,
+      customPrimary: themes.custom?.primary || customThemePrimary,
+      themeMode: currentThemeMode(),
+      diagramStyle: currentDiagramStyle()
+    });
+    if (!result.success) { showError(result.error || '视觉体检失败'); return; }
+    const issues = result.issues || [];
+    if (!issues.length) {
+      statusText.textContent = `视觉体检通过（检查了 ${result.shots || 0} 页）`;
+      return;
+    }
+    const lines = issues.map((issue) => `第 ${issue.page} 页${issue.severity === 'high' ? '（严重）' : ''}：${issue.message}`);
+    showError(`视觉体检发现 ${issues.length} 处问题：\n${lines.join('\n')}`);
+    statusText.textContent = `视觉体检发现 ${issues.length} 处问题（详见左侧提示）`;
+    logWarn('Visual critique:', issues);
+  } catch (err) {
+    showError(err.message || '视觉体检失败');
+  } finally {
+    setLoading(false, critiqueBtn);
+  }
+}
+
 function renderEditablePages() {
   if (!currentContent || !currentContent.outline) return;
   const outline = currentContent.outline;
@@ -144,6 +224,8 @@ function renderEditablePages() {
         </div>
         <div class="editor-actions">
           <button id="repairOutlineBtn" class="btn btn-outline-secondary btn-sm" type="button" title="自动检查内容问题（占位文本、标题过长、要点过多等），只重写有问题的页面">AI 质检修复</button>
+          <button id="critiqueOutlineBtn" class="btn btn-outline-secondary btn-sm" type="button" title="检查整份演示的论证是否成立：论点是否回收、叙事主线是否完整、每页是否支撑上一页">叙事体检</button>
+          <button id="critiqueVisualsBtn" class="btn btn-outline-secondary btn-sm" type="button" title="把渲染出来的幻灯片交给支持视觉的模型检查：文字溢出、留白失衡、版式重复">视觉体检</button>
           <button id="editorStylePickerBtn" class="btn btn-outline-primary btn-sm" type="button" title="点击弹出并自由组合 17 种 3D 配图风格">配图风格：${escapeHtml(visualStyleSummary())}</button>
           <button id="generateImgBtn" class="btn btn-outline-primary btn-sm" type="button" title="按当前配色生成配图，可在设置中切换本地生图 / 基于云端 AI 生图">生成配图</button>
           <button id="fillImagesBtn" class="btn btn-outline-primary btn-sm" type="button" title="只补齐还没有配图的页面，已配图的页面保持不动">补齐缺图</button>

@@ -101,6 +101,8 @@ previewArea.addEventListener('click', (e) => {
   if (e.target.closest('#fillImagesBtn')) generateAllImages({ onlyMissing: true });
   if (e.target.closest('#createPptBtn')) generateFinalPPT();
   if (e.target.closest('#repairOutlineBtn')) repairOutlineContent();
+  if (e.target.closest('#critiqueOutlineBtn')) critiqueOutlineContent();
+  if (e.target.closest('#critiqueVisualsBtn')) critiqueVisualsContent();
   const exportBtn = e.target.closest('#exportPdfBtn, #exportPngBtn');
   if (exportBtn) exportDeckWithFormat(exportBtn.id === 'exportPngBtn' ? 'png' : 'pdf', exportBtn);
   const reviseBtn = e.target.closest('[data-revise-index]');

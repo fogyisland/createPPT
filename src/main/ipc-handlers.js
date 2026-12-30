@@ -9,7 +9,7 @@ const {
 const { listTemplates, extractThemeFromPptx } = require('./templates');
 const { settings } = require('./settings-store');
 const {
-  generateContent, recommendTheme, repairContent, revisePage, generateImage, generateDynamicSvg, listModels, resolveImageConfig
+  generateContent, recommendTheme, repairContent, revisePage, generateImage, generateDynamicSvg, listModels, resolveImageConfig, critiqueOutline, critiqueVisuals
 } = require('./ai-service');
 const { buildPPT } = require('./ppt-builder');
 const { renderVisual, renderCustomSvg } = require('./visual-renderer');
@@ -191,6 +191,51 @@ function register(getMainWindow) {
         maxTokens: settings.get('maxTokens'),
         reasoningEffort: params.reasoningEffort || settings.get('reasoningEffort'),
         density: settings.get('contentDensity')
+      });
+      return { success: true, ...result };
+    } catch (err) {
+      return { success: false, error: err.message };
+    }
+  });
+
+  // Deck-level narrative critique: what is the deck arguing, and do the pages
+  // support it? The pages it names can be repaired by the existing loop.
+  ipcMain.handle('critique-outline', async (event, params = {}) => {
+    try {
+      const result = await critiqueOutline({
+        topic: params.topic,
+        content: params.content,
+        apiKey: params.apiKey || settings.get('apiKey'),
+        apiEndpoint: params.apiEndpoint || settings.get('apiEndpoint'),
+        modelName: params.modelName || settings.get('modelName'),
+        reasoningEffort: params.reasoningEffort || settings.get('reasoningEffort')
+      });
+      return { success: true, ...result };
+    } catch (err) {
+      return { success: false, error: err.message };
+    }
+  });
+
+  // Visual critique: the slides are rendered by the export machinery and shown
+  // to a model that can see them. The chat endpoint has to support vision.
+  ipcMain.handle('critique-visuals', async (event, params = {}) => {
+    try {
+      const result = await critiqueVisuals({
+        topic: params.topic,
+        content: params.content,
+        apiKey: params.apiKey || settings.get('apiKey'),
+        apiEndpoint: params.apiEndpoint || settings.get('apiEndpoint'),
+        modelName: params.modelName || settings.get('modelName'),
+        reasoningEffort: params.reasoningEffort || settings.get('reasoningEffort'),
+        themeId: params.themeId,
+        customPrimary: params.customPrimary,
+        customTheme: params.customTheme,
+        themeMode: params.themeMode,
+        diagramStyle: params.diagramStyle,
+        onProgress: (done, total) => event.sender.send('ppt-progress', {
+          percent: Math.round((done / Math.max(total, 1)) * 90),
+          text: `正在渲染第 ${done}/${total} 页用于视觉检查...`
+        })
       });
       return { success: true, ...result };
     } catch (err) {

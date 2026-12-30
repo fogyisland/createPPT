@@ -174,6 +174,37 @@ async function exportPng({ payload, filePath, sendProgress }) {
   return { success: true, output: outputs[0], outputs, count };
 }
 
+// Renders every slide to a JPEG data URL. The visual critique needs to show
+// the model what the deck actually looks like, and this window already paints
+// the slides exactly as the export does.
+async function captureSlides(payload, { quality = 70, onProgress } = {}) {
+  const count = payload && payload.model && Array.isArray(payload.model.slides) ? payload.model.slides.length : 0;
+  if (count === 0) return [];
+  const win = await openExportWindow(payload);
+  const shots = [];
+  for (let i = 0; i < count; i += 1) {
+    await withTimeout(
+      win.webContents.executeJavaScript(`window.SlideExport.show(${i})`),
+      EXPORT_TIMEOUT_MS,
+      `第 ${i + 1} 页渲染超时`
+    );
+    await delay(SETTLE_MS);
+    const image = await withTimeout(
+      win.webContents.capturePage({ x: 0, y: 0, width: EXPORT_WIDTH, height: EXPORT_HEIGHT }),
+      EXPORT_TIMEOUT_MS,
+      `第 ${i + 1} 页截图超时`
+    );
+    if (!image || image.isEmpty()) throw new Error(`第 ${i + 1} 页渲染结果为空`);
+    shots.push({
+      page: i + 1,
+      title: String((payload.model.slides[i] && payload.model.slides[i].title) || ''),
+      dataUrl: `data:image/jpeg;base64,${image.toJPEG(quality).toString('base64')}`
+    });
+    if (onProgress) onProgress(i + 1, count);
+  }
+  return shots;
+}
+
 async function exportPdf({ payload, filePath, sendProgress }) {
   const win = await openExportWindow(payload);
   await withTimeout(
@@ -214,6 +245,7 @@ module.exports = {
   buildPngPaths,
   resolveExportImages,
   buildExportPayload,
+  captureSlides,
   exportDeck,
   disposeExportWindow
 };

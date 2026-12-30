@@ -20,6 +20,8 @@ description: 本项目的演示文稿设计规范与运行时实现映射：当�
 | 主题 token 与品牌色 | `src/main/themes.js`（`THEMES`、`createCustomTheme`、`resolveTheme`） |
 | 本地配图（SVG → Chromium 截图） | `src/main/visual-art.js`、`src/main/visual-renderer.js` |
 | 生成前质量检查 | `src/main/slide-qa.js` → `auditOutline`（结果并入 `ppt-builder` 的 `warnings`） |
+| 叙事体检（deck 级论点与主线） | `src/main/narrative-critic.js` → `buildCommitmentPrompt` / `buildCritiquePrompt`；接口 `critique-outline`，UI「叙事体检」 |
+| 视觉体检（渲染出来的幻灯片交给视觉模型） | `src/main/visual-critic.js`；渲染用 `export-service.captureSlides`（与导出同一套代码）；接口 `critique-visuals`，UI「视觉体检」；聊天请求需支持 `image_url` 多模态 |
 | 质检修复回路（只重写被指出问题的页面） | `src/main/ai-service.js` → `repairContent`，UI 入口「AI 质检修复」 |
 | 单页 AI 改稿（局部 Diff） | `src/main/ai-service.js` → `revisePage`（`normalizePage` 校验），UI 每页「AI 改写」 |
 | 语义版式与信息图模板目录 | `src/main/diagram-engine.js` → `describeDiagramKinds()`；信息图模板目录 `src/main/infographic-catalog.js` → `describeInfographicTemplates()`，渲染 `src/main/infographic-adapter.js` |
